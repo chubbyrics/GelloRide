@@ -43,3 +43,14 @@ if command -v convert >/dev/null; then
       "android/app/src/main/res/mipmap-${pair%:*}/ic_launcher.png"
   done
 fi
+
+# Android's release lint crashes on the Google Maps plugin, so skip that step.
+gradle=android/build.gradle.kts
+if ! grep -q lintVital "$gradle"; then
+  cat >> "$gradle" <<'KTS'
+
+subprojects {
+    tasks.matching { it.name.startsWith("lintVital") }.configureEach { enabled = false }
+}
+KTS
+fi
