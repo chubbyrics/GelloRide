@@ -1,8 +1,11 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gelloride/core/fare.dart';
 import 'package:gelloride/core/meter.dart';
 import 'package:gelloride/main.dart';
+import 'package:gelloride/screens/home_screen.dart';
+import 'package:gelloride/services/auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   const rate = Rate(
@@ -56,10 +59,41 @@ void main() {
     expect(m.waiting, const Duration(seconds: 62));
   });
 
-  testWidgets('home shows the three services', (tester) async {
+  test('each portal only accepts its own login', () async {
+    SharedPreferences.setMockInitialValues({});
+    expect(await Auth.login(Role.driver, 'admin', 'admin123'), isNull);
+    expect(await Auth.login(Role.admin, 'driver', 'driver123'), isNull);
+    expect(await Auth.login(Role.customer, 'admin', 'admin123'), isNull);
+    expect(
+      (await Auth.login(Role.driver, 'driver', 'driver123'))?.role,
+      Role.driver,
+    );
+    expect(await Auth.register('Ana', '09000000000', 'secret1'), isNotNull);
+    expect(await Auth.register('Ben', '09000000000', 'secret2'), isNull);
+    await Auth.logout();
+    expect(await Auth.current(), isNull);
+    expect(await Auth.login(Role.customer, '09000000000', 'wrong'), isNull);
+    expect(
+      (await Auth.login(Role.customer, '09000000000', 'secret1'))?.name,
+      'Ana',
+    );
+  });
+
+  testWidgets('signed out shows the three logins', (tester) async {
+    SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(1080, 3000);
     addTearDown(tester.view.reset);
     await tester.pumpWidget(const GelloRideApp());
+    await tester.pumpAndSettle();
+    expect(find.text('Passenger / Customer'), findsOneWidget);
+    expect(find.text('Driver login'), findsOneWidget);
+    expect(find.text('Admin login'), findsOneWidget);
+  });
+
+  testWidgets('home shows the three services', (tester) async {
+    tester.view.physicalSize = const Size(1080, 3000);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(home: HomeScreen(name: 'Ana')));
     expect(find.text('Sakay'), findsOneWidget);
     expect(find.text('Pabili'), findsOneWidget);
     expect(find.text('Padala'), findsOneWidget);

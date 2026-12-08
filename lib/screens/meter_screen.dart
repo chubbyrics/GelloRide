@@ -137,10 +137,10 @@ class _MeterScreenState extends State<MeterScreen> {
               style: const TextStyle(
                 fontSize: 22,
                 fontWeight: FontWeight.w800,
-                color: Brand.navy,
+                color: Brand.deep,
               ),
             ),
-            Text(label, style: const TextStyle(color: Brand.slate)),
+            Text(label, style: const TextStyle(color: Brand.muted)),
           ],
         ),
       ),
@@ -184,7 +184,7 @@ class _MeterScreenState extends State<MeterScreen> {
             Container(
               padding: const EdgeInsets.symmetric(vertical: 32),
               decoration: BoxDecoration(
-                color: Brand.navy,
+                gradient: heroGradient,
                 borderRadius: BorderRadius.circular(24),
               ),
               child: Column(
@@ -200,7 +200,7 @@ class _MeterScreenState extends State<MeterScreen> {
                   Text(
                     status,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: Brand.peach),
+                    style: const TextStyle(color: Brand.ice),
                   ),
                 ],
               ),
@@ -216,7 +216,7 @@ class _MeterScreenState extends State<MeterScreen> {
             const SizedBox(height: 16),
             FilledButton(
               style: FilledButton.styleFrom(
-                backgroundColor: _running ? Brand.terracotta : Brand.navy,
+                backgroundColor: _running ? Brand.accent : Brand.blue,
               ),
               onPressed: _starting
                   ? null
@@ -234,7 +234,7 @@ class _MeterScreenState extends State<MeterScreen> {
               '${rate.serviceFee > 0 ? ' Service fee ₱${rate.serviceFee.toStringAsFixed(0)}.' : ''}'
               '\nSample rates for testing.',
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Brand.slate),
+              style: const TextStyle(color: Brand.muted),
             ),
           ],
         ),

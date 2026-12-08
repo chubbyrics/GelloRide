@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'core/theme.dart';
-import 'screens/home_screen.dart';
+import 'screens/auth_gate.dart';
 
 void main() => runApp(const GelloRideApp());
 
@@ -13,6 +13,6 @@ class GelloRideApp extends StatelessWidget {
     title: 'GelloRide',
     debugShowCheckedModeBanner: false,
     theme: brandTheme(),
-    home: const HomeScreen(),
+    home: const AuthGate(),
   );
 }

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -10,21 +9,20 @@ import '../core/fare.dart';
 import '../core/message.dart';
 import '../core/theme.dart';
 import '../services/geo.dart';
+import '../widgets/ride_map.dart';
 import 'meter_screen.dart';
 
 class BookingScreen extends StatefulWidget {
-  const BookingScreen({super.key, required this.service});
+  const BookingScreen({super.key, required this.service, this.name = ''});
   final Service service;
+  final String name;
 
   @override
   State<BookingScreen> createState() => _BookingScreenState();
 }
 
 class _BookingScreenState extends State<BookingScreen> {
-  static const _maasin = LatLng(10.1335, 124.8449);
-
-  final _map = MapController();
-  final _name = TextEditingController();
+  late final _name = TextEditingController(text: widget.name);
   final _details = TextEditingController();
 
   /// Index 0 is the starting point, 1 is the destination.
@@ -36,7 +34,6 @@ class _BookingScreenState extends State<BookingScreen> {
 
   @override
   void dispose() {
-    _map.dispose();
     _name.dispose();
     _details.dispose();
     super.dispose();
@@ -62,7 +59,6 @@ class _BookingScreenState extends State<BookingScreen> {
     });
     final from = _places[0], to = _places[1];
     if (from == null || to == null) {
-      _map.move(place.point, 15);
       setState(() => _busy = false);
       return;
     }
@@ -73,13 +69,6 @@ class _BookingScreenState extends State<BookingScreen> {
       _route = route;
       _busy = false;
     });
-    _map.fitCamera(
-      CameraFit.bounds(
-        bounds: LatLngBounds.fromPoints(route.points),
-        padding: const EdgeInsets.all(40),
-        maxZoom: 16,
-      ),
-    );
   }
 
   Future<void> _useMyLocation(int i) async {
@@ -149,15 +138,15 @@ class _BookingScreenState extends State<BookingScreen> {
   Widget _placeTile(int i) {
     final selected = _active == i;
     return Card(
-      color: selected ? Brand.mint : Colors.white,
+      color: selected ? Brand.ice : Colors.white,
       child: ListTile(
         leading: Icon(
           i == 0 ? Icons.trip_origin : Icons.location_on,
-          color: i == 0 ? Brand.navy : Brand.terracotta,
+          color: i == 0 ? Brand.deep : Brand.accent,
         ),
         title: Text(
           _title(i),
-          style: const TextStyle(fontSize: 12, color: Brand.slate),
+          style: const TextStyle(fontSize: 12, color: Brand.muted),
         ),
         subtitle: Text(
           _places[i]?.name ?? 'Tap the map or search',
@@ -184,25 +173,13 @@ class _BookingScreenState extends State<BookingScreen> {
     );
   }
 
-  Marker _marker(int i) => Marker(
-    point: _places[i]!.point,
-    width: 40,
-    height: 40,
-    alignment: Alignment.topCenter,
-    child: Icon(
-      Icons.location_on,
-      size: 40,
-      color: i == 0 ? Brand.navy : Brand.terracotta,
-    ),
-  );
-
   Widget _estimate() {
     final route = _route;
     final rate = rates[widget.service]!;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Brand.navy,
+        gradient: heroGradient,
         borderRadius: BorderRadius.circular(16),
       ),
       child: DefaultTextStyle.merge(
@@ -251,42 +228,12 @@ class _BookingScreenState extends State<BookingScreen> {
         children: [
           SizedBox(
             height: MediaQuery.sizeOf(context).height * 0.3,
-            child: FlutterMap(
-              mapController: _map,
-              options: MapOptions(
-                initialCenter: _maasin,
-                initialZoom: 13,
-                interactionOptions: const InteractionOptions(
-                  flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
-                ),
-                onTap: (_, point) =>
-                    _setPlace(_active, Place('Pinned on map', point)),
-              ),
-              children: [
-                TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'ph.gelloride.gelloride',
-                ),
-                if (_route != null)
-                  PolylineLayer(
-                    polylines: [
-                      Polyline(
-                        points: _route!.points,
-                        strokeWidth: 5,
-                        color: Brand.terracotta,
-                      ),
-                    ],
-                  ),
-                MarkerLayer(
-                  markers: [
-                    for (var i = 0; i < 2; i++)
-                      if (_places[i] != null) _marker(i),
-                  ],
-                ),
-                const SimpleAttributionWidget(
-                  source: Text('OpenStreetMap contributors'),
-                ),
-              ],
+            child: RideMap(
+              from: _places[0]?.point,
+              to: _places[1]?.point,
+              route: _route?.points,
+              onTap: (point) =>
+                  _setPlace(_active, Place('Pinned on map', point)),
             ),
           ),
           Expanded(

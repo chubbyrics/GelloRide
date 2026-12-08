@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 flutter create --platforms=android,ios --org ph.gelloride --project-name gelloride .
 
 python3 - <<'PY'
-import pathlib, plistlib, re
+import os, pathlib, plistlib, re
 
 manifest = pathlib.Path('android/app/src/main/AndroidManifest.xml')
 text = manifest.read_text()
@@ -19,6 +19,12 @@ if 'ACCESS_FINE_LOCATION' not in text:
     assert '<application' in text
     text = text.replace('<application', perms.lstrip() + '    <application', 1)
 text = re.sub(r'android:label="[^"]*"', 'android:label="GelloRide"', text, count=1)
+key = os.environ.get('MAPS_API_KEY', '').strip()
+if key and 'com.google.android.geo.API_KEY' not in text:
+    assert re.fullmatch(r'[A-Za-z0-9_-]+', key), 'MAPS_API_KEY looks wrong'
+    meta = ('    <meta-data android:name="com.google.android.geo.API_KEY" '
+            f'android:value="{key}"/>\n    </application>')
+    text = text.replace('</application>', meta, 1)
 manifest.write_text(text)
 
 info = pathlib.Path('ios/Runner/Info.plist')

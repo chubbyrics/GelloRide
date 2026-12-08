@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/fare.dart';
 import '../core/theme.dart';
+import 'auth_gate.dart';
 import 'booking_screen.dart';
 import 'meter_screen.dart';
 
@@ -12,7 +13,8 @@ const serviceIcons = {
 };
 
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, required this.name});
+  final String name;
 
   void _open(BuildContext context, Widget screen) =>
       Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
@@ -26,27 +28,37 @@ class HomeScreen extends StatelessWidget {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(24),
+              Row(
+                children: [
+                  ClipOval(
+                    child: Image.asset('assets/images/mascot.jpg', height: 64),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Hi, $name!',
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Log out',
+                    color: Colors.white,
+                    onPressed: () => signOut(context),
+                    icon: const Icon(Icons.logout),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Card(
+                color: Colors.white,
+                clipBehavior: Clip.antiAlias,
                 child: Image.asset('assets/images/logo.jpg'),
               ),
               const SizedBox(height: 12),
-              const Text(
-                'Kasaligan sa sakay ug hatod!',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  color: Brand.navy,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Center(
-                child: ClipOval(
-                  child: Image.asset('assets/images/mascot.jpg', height: 180),
-                ),
-              ),
-              const SizedBox(height: 16),
               for (final s in Service.values)
                 Card(
                   color: Colors.white,
@@ -56,20 +68,21 @@ class HomeScreen extends StatelessWidget {
                       vertical: 6,
                     ),
                     leading: CircleAvatar(
-                      backgroundColor: Brand.peach,
-                      foregroundColor: Brand.terracotta,
+                      backgroundColor: Brand.blue,
+                      foregroundColor: Colors.white,
                       child: Icon(serviceIcons[s]),
                     ),
                     title: Text(
                       s.label,
                       style: const TextStyle(
                         fontWeight: FontWeight.w700,
-                        color: Brand.navy,
+                        color: Brand.deep,
                       ),
                     ),
                     subtitle: Text(s.subtitle),
                     trailing: const Icon(Icons.chevron_right),
-                    onTap: () => _open(context, BookingScreen(service: s)),
+                    onTap: () =>
+                        _open(context, BookingScreen(service: s, name: name)),
                   ),
                 ),
               const SizedBox(height: 12),
@@ -82,7 +95,7 @@ class HomeScreen extends StatelessWidget {
               const Text(
                 'Paspas, safe, ug barato!',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Brand.slate),
+                style: TextStyle(color: Brand.muted),
               ),
             ],
           ),
