@@ -3,8 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gelloride/core/fare.dart';
 import 'package:gelloride/core/meter.dart';
 import 'package:gelloride/main.dart';
-import 'package:gelloride/screens/home_screen.dart';
+import 'package:gelloride/core/booking.dart';
+import 'package:gelloride/screens/customer_screen.dart';
 import 'package:gelloride/services/auth.dart';
+import 'package:gelloride/services/bookings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -61,39 +63,80 @@ void main() {
 
   test('each portal only accepts its own login', () async {
     SharedPreferences.setMockInitialValues({});
-    expect(await Auth.login(Role.driver, 'admin', 'admin123'), isNull);
-    expect(await Auth.login(Role.admin, 'driver', 'driver123'), isNull);
-    expect(await Auth.login(Role.customer, 'admin', 'admin123'), isNull);
-    expect(
-      (await Auth.login(Role.driver, 'driver', 'driver123'))?.role,
-      Role.driver,
-    );
-    expect(await Auth.register('Ana', '09000000000', 'secret1'), isNotNull);
-    expect(await Auth.register('Ben', '09000000000', 'secret2'), isNull);
+    Future<void> rejects(Role role, String user, String password) =>
+        expectLater(
+          Auth.login(role, user, password),
+          throwsA(isA<AuthError>()),
+        );
+    await rejects(Role.driver, 'admin', 'admin123');
+    await rejects(Role.admin, 'driver', 'driver123');
+    await rejects(Role.customer, 'admin', 'admin123');
+    await Auth.login(Role.driver, 'driver', 'driver123');
+    expect((await Auth.current())?.role, Role.driver);
+    await Auth.register('Ana', 'ana@example.com', 'secret1');
     await Auth.logout();
     expect(await Auth.current(), isNull);
-    expect(await Auth.login(Role.customer, '09000000000', 'wrong'), isNull);
-    expect(
-      (await Auth.login(Role.customer, '09000000000', 'secret1'))?.name,
-      'Ana',
-    );
+    await rejects(Role.customer, 'ana@example.com', 'wrong');
+    await Auth.login(Role.customer, 'Ana@example.com', 'secret1');
+    expect((await Auth.current())?.name, 'Ana');
   });
 
-  testWidgets('signed out shows the three logins', (tester) async {
+  test('a booking goes from customer to driver to completed', () async {
+    SharedPreferences.setMockInitialValues({});
+    const ana = Session(Role.customer, 'Ana', 'ana');
+    const ben = Session(Role.customer, 'Ben', 'ben');
+    const driver = Session(Role.driver, 'D', 'driver');
+    await Bookings.create(
+      Booking(
+        id: '1',
+        customerId: ana.id,
+        customerName: ana.name,
+        customerMobile: '09000000000',
+        service: Service.sakay,
+        pickup: 'A',
+        pickupLat: 10,
+        pickupLng: 124.8,
+        dropoff: 'B',
+        dropoffLat: 10.1,
+        dropoffLng: 124.9,
+        details: '',
+        km: 5,
+        fare: 70,
+        payment: Payment.gcash,
+        createdAt: DateTime(2026),
+      ),
+    );
+    expect((await Bookings.list(ben)).items, isEmpty);
+    expect((await Bookings.list(driver)).items, hasLength(1));
+    await Bookings.accept('1', driver);
+    await Bookings.complete('1');
+    final mine = (await Bookings.list(ana)).items.single;
+    expect(mine.status, BookingStatus.completed);
+    expect(mine.payment, Payment.gcash);
+    expect(mine.driverId, driver.id);
+  });
+
+  testWidgets('signed out shows the sign-in choices', (tester) async {
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(1080, 3000);
     addTearDown(tester.view.reset);
     await tester.pumpWidget(const GelloRideApp());
     await tester.pumpAndSettle();
-    expect(find.text('Passenger / Customer'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsOneWidget);
+    expect(find.text('Continue with email'), findsOneWidget);
     expect(find.text('Driver login'), findsOneWidget);
     expect(find.text('Admin login'), findsOneWidget);
   });
 
-  testWidgets('home shows the three services', (tester) async {
+  testWidgets('customer home shows search and services', (tester) async {
     tester.view.physicalSize = const Size(1080, 3000);
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const MaterialApp(home: HomeScreen(name: 'Ana')));
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: CustomerScreen(session: Session(Role.customer, 'Ana', 'ana')),
+      ),
+    );
+    expect(find.text('Where to?'), findsOneWidget);
     expect(find.text('Sakay'), findsOneWidget);
     expect(find.text('Pabili'), findsOneWidget);
     expect(find.text('Padala'), findsOneWidget);

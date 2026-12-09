@@ -1,11 +1,20 @@
-// EDIT THIS FILE to set your contacts and prices.
+// EDIT THIS FILE to set your contacts, prices and database.
 import 'fare.dart';
+
+/// From Supabase > Project Settings > API. Leave empty for demo mode.
+/// Use the anon / publishable key only, NEVER the service_role key.
+const supabaseUrl = '';
+const supabaseKey = '';
 
 /// Facebook Page username, e.g. 'gelloride' for m.me/gelloride.
 const messengerPage = '';
 
 /// Booking mobile number for text messages, e.g. '09XXXXXXXXX'.
 const bookingNumber = '';
+
+/// Numbers customers pay to. Leave empty to "ask the rider".
+const gcashNumber = '';
+const mayaNumber = '';
 
 /// SAMPLE PRICES ONLY - replace with your real rates before launch.
 const rates = <Service, Rate>{

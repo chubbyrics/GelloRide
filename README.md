@@ -7,14 +7,28 @@ Customer app for **sakay**, **pabili** and **padala** in Southern Leyte. Flutter
 2. Download `GelloRide.apk` from the newest build.
 3. Open it and allow "Install unknown apps" when asked.
 
-Uninstall the older test build first: each build is signed with a new temporary key.
+If it will not install over an older test build, uninstall that one first.
 
-## Logins (demo)
-- Passenger / customer: create an account in the app (saved on that phone only).
-- Driver: `driver` / `driver123`
-- Admin: `admin` / `admin123`
+## Demo mode vs online
+With no database set, the app runs in **demo mode**: everything stays on one phone.
+Customer: sign up with any email. Driver: `driver` / `driver123`. Admin: `admin` / `admin123`.
 
-These are for testing the screens. Real accounts need a server.
+## Go online (Supabase)
+1. Create a project at supabase.com.
+2. **SQL Editor**: paste all of `supabase/schema.sql` and Run.
+3. Put the **Project URL** and **anon / publishable key** in `lib/core/config.dart`. Never the `service_role` key.
+4. **Authentication > URL Configuration > Redirect URLs**: add `ph.gelloride.gelloride://login-callback`.
+5. Staff accounts: have the person sign up in the app, then run in SQL Editor:
+   `update profiles set role = 'driver' where id = (select id from auth.users where email = 'PERSON@EMAIL');`
+   (use `'admin'` for an admin).
+
+## Google sign-in (after Supabase)
+1. In Google Cloud, set up the OAuth consent screen and create an OAuth client of type **Web application**.
+2. Authorized redirect URI: the callback URL shown in Supabase under **Authentication > Providers > Google**.
+3. Paste the client ID and secret into that Supabase screen and enable it. The secret never goes in this repository.
+
+## Payments
+Cash, GCash and Maya are choices recorded on the booking. The customer pays the rider or your number directly. Collecting money inside the app needs a payment gateway and a server.
 
 ## Google Maps (optional)
 Without a key the app uses OpenStreetMap. To use Google Maps:
@@ -32,9 +46,10 @@ Without a key the app uses OpenStreetMap. To use Google Maps:
 - iOS needs a Mac or macOS CI and an Apple Developer account.
 
 ## How it works
-- Fare estimate: road distance between two points, priced with the rate in `config.dart`.
-- Meter: adds up GPS distance and waiting time. It is a guide, not a certified meter.
-- Booking: the app writes the booking message, and the customer sends it by Messenger or text. There is no server or rider app yet.
+- Fare: road distance priced with the rate in `config.dart`, shown with a breakdown before booking.
+- Bookings: saved online with a copy for viewing offline. Booking with no internet falls back to a text message.
+- The fare is calculated on the phone, so check it before charging.
+- Meter: GPS distance and waiting time. A guide, not a certified meter.
 
 ## Run locally
 ```

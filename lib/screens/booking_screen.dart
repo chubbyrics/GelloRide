@@ -1,43 +1,42 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/booking.dart';
 import '../core/config.dart';
 import '../core/fare.dart';
-import '../core/message.dart';
 import '../core/theme.dart';
+import '../services/auth.dart';
+import '../services/bookings.dart';
 import '../services/geo.dart';
 import '../widgets/ride_map.dart';
-import 'meter_screen.dart';
+import 'auth_gate.dart';
+import 'booking_list.dart';
+import 'customer_screen.dart';
+import 'payments.dart';
 
 class BookingScreen extends StatefulWidget {
-  const BookingScreen({super.key, required this.service, this.name = ''});
+  const BookingScreen({
+    super.key,
+    required this.service,
+    required this.session,
+  });
   final Service service;
-  final String name;
+  final Session session;
 
   @override
   State<BookingScreen> createState() => _BookingScreenState();
 }
 
 class _BookingScreenState extends State<BookingScreen> {
-  late final _name = TextEditingController(text: widget.name);
-  final _details = TextEditingController();
-
   /// Index 0 is the starting point, 1 is the destination.
   final List<Place?> _places = [null, null];
   int _active = 0;
   RouteInfo? _route;
   bool _busy = false;
   int _request = 0;
-
-  @override
-  void dispose() {
-    _name.dispose();
-    _details.dispose();
-    super.dispose();
-  }
+  Payment _payment = Payment.cash;
 
   String _title(int i) {
     final buying = widget.service == Service.pabili;
@@ -46,8 +45,7 @@ class _BookingScreenState extends State<BookingScreen> {
   }
 
   void _say(String text) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    if (mounted) toast(context, text);
   }
 
   Future<void> _setPlace(int i, Place place) async {
@@ -102,206 +100,357 @@ class _BookingScreenState extends State<BookingScreen> {
     if (place != null && mounted) await _setPlace(i, place);
   }
 
-  String _pin(LatLng p) =>
-      'https://maps.google.com/?q='
-      '${p.latitude.toStringAsFixed(6)},${p.longitude.toStringAsFixed(6)}';
+  Widget _placeRow(int i) => ListTile(
+    dense: true,
+    selected: _active == i,
+    selectedTileColor: Brand.ice,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    leading: Icon(
+      i == 0 ? Icons.trip_origin : Icons.location_on,
+      color: i == 0 ? Brand.blue : Brand.accent,
+    ),
+    title: Text(
+      _places[i]?.name ?? _title(i),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    ),
+    onTap: () => _search(i),
+    trailing: IconButton(
+      tooltip: 'Use my location',
+      onPressed: () => _useMyLocation(i),
+      icon: const Icon(Icons.my_location),
+    ),
+  );
 
-  String? _message() {
+  Future<void> _review() async {
     final from = _places[0], to = _places[1], route = _route;
-    if (from == null || to == null || route == null) return null;
-    return bookingMessage(
-      service: widget.service,
-      name: _name.text.trim(),
-      pickup: from.name,
-      pickupPin: _pin(from.point),
-      dropoff: to.name,
-      dropoffPin: _pin(to.point),
-      details: _details.text.trim(),
-      km: route.km,
-      fare: rates[widget.service]!.fare(route.km),
+    if (from == null || to == null || route == null) return;
+    final booked = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _ConfirmSheet(
+        service: widget.service,
+        session: widget.session,
+        from: from,
+        to: to,
+        km: route.km,
+        payment: _payment,
+      ),
     );
+    if (booked == true && mounted) Navigator.pop(context, true);
   }
 
-  Future<void> _send(Uri? uri, String message) async {
-    await Clipboard.setData(ClipboardData(text: message));
-    if (uri == null) {
-      return _say('Booking copied. Paste it in your chat with GelloRide.');
-    }
-    try {
-      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-        return _say('Booking copied. Paste it if the message is empty.');
-      }
-    } catch (_) {}
-    _say('Could not open the app. Your booking is copied.');
-  }
-
-  Widget _placeTile(int i) {
-    final selected = _active == i;
-    return Card(
-      color: selected ? Brand.ice : Colors.white,
-      child: ListTile(
-        leading: Icon(
-          i == 0 ? Icons.trip_origin : Icons.location_on,
-          color: i == 0 ? Brand.deep : Brand.accent,
+  Widget _fare() {
+    final route = _route;
+    if (_busy) return const LinearProgressIndicator();
+    if (route == null) {
+      return const Padding(
+        padding: EdgeInsets.all(8),
+        child: Text(
+          'Tap the map or search to see your fare.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Brand.muted),
         ),
+      );
+    }
+    return Card(
+      color: Brand.ice,
+      child: ListTile(
+        leading: Icon(serviceIcons[widget.service], color: Brand.blue),
         title: Text(
-          _title(i),
-          style: const TextStyle(fontSize: 12, color: Brand.muted),
+          widget.service.label,
+          style: const TextStyle(fontWeight: FontWeight.w800),
         ),
         subtitle: Text(
-          _places[i]?.name ?? 'Tap the map or search',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
+          '${route.km.toStringAsFixed(1)} km'
+          '${route.isRough ? ' (rough guess)' : ''}',
         ),
-        onTap: () => setState(() => _active = i),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              tooltip: 'Search',
-              onPressed: () => _search(i),
-              icon: const Icon(Icons.search),
-            ),
-            IconButton(
-              tooltip: 'Use my location',
-              onPressed: () => _useMyLocation(i),
-              icon: const Icon(Icons.my_location),
-            ),
-          ],
+        trailing: Text(
+          '₱${rates[widget.service]!.fare(route.km)}',
+          style: const TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+            color: Brand.deep,
+          ),
         ),
-      ),
-    );
-  }
-
-  Widget _estimate() {
-    final route = _route;
-    final rate = rates[widget.service]!;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: heroGradient,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: DefaultTextStyle.merge(
-        style: const TextStyle(color: Colors.white),
-        child: _busy
-            ? const Text('Computing fare...')
-            : route == null
-            ? const Text('Set both points to see your fare.')
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Estimated fare'),
-                  Text(
-                    '₱${rate.fare(route.km)}',
-                    style: const TextStyle(
-                      fontSize: 36,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  Text(
-                    '${route.km.toStringAsFixed(1)} km'
-                    '${route.isRough ? ' (rough guess, route server unavailable)' : ' by road'}',
-                  ),
-                  if (widget.service == Service.pabili)
-                    const Text('Cost of items is not included.'),
-                ],
-              ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final height = MediaQuery.sizeOf(context).height;
+    return Scaffold(
+      body: Column(
+        children: [
+          Expanded(
+            child: Stack(
+              children: [
+                RideMap(
+                  from: _places[0]?.point,
+                  to: _places[1]?.point,
+                  route: _route?.points,
+                  onTap: (point) =>
+                      _setPlace(_active, Place('Pinned on map', point)),
+                ),
+                SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: IconButton.filled(
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: Brand.deep,
+                      ),
+                      tooltip: 'Back',
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.arrow_back),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Material(
+            color: Colors.white,
+            elevation: 12,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+            child: SafeArea(
+              top: false,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: height * 0.55),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _placeRow(0),
+                      _placeRow(1),
+                      const SizedBox(height: 8),
+                      _fare(),
+                      ListTile(
+                        dense: true,
+                        leading: Icon(paymentIcons[_payment]),
+                        title: Text(_payment.label),
+                        trailing: const Text(
+                          'Change',
+                          style: TextStyle(color: Brand.blue),
+                        ),
+                        onTap: () async {
+                          final p = await pickPayment(context, _payment);
+                          if (p != null && mounted) {
+                            setState(() => _payment = p);
+                          }
+                        },
+                      ),
+                      FilledButton(
+                        onPressed: _route == null ? null : _review,
+                        child: const Text('Review booking'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shows the full price before the customer can book.
+class _ConfirmSheet extends StatefulWidget {
+  const _ConfirmSheet({
+    required this.service,
+    required this.session,
+    required this.from,
+    required this.to,
+    required this.km,
+    required this.payment,
+  });
+
+  final Service service;
+  final Session session;
+  final Place from, to;
+  final double km;
+  final Payment payment;
+
+  @override
+  State<_ConfirmSheet> createState() => _ConfirmSheetState();
+}
+
+class _ConfirmSheetState extends State<_ConfirmSheet> {
+  final _form = GlobalKey<FormState>();
+  final _mobile = TextEditingController();
+  final _details = TextEditingController();
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((prefs) {
+      if (mounted && _mobile.text.isEmpty) {
+        _mobile.text = prefs.getString('mobile:${widget.session.id}') ?? '';
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _mobile.dispose();
+    _details.dispose();
+    super.dispose();
+  }
+
+  Booking _booking() => Booking(
+    id: DateTime.now().microsecondsSinceEpoch.toString(),
+    customerId: widget.session.id,
+    customerName: widget.session.name,
+    customerMobile: _mobile.text.trim(),
+    service: widget.service,
+    pickup: widget.from.name,
+    pickupLat: widget.from.point.latitude,
+    pickupLng: widget.from.point.longitude,
+    dropoff: widget.to.name,
+    dropoffLat: widget.to.point.latitude,
+    dropoffLng: widget.to.point.longitude,
+    details: _details.text.trim(),
+    km: widget.km,
+    fare: rates[widget.service]!.fare(widget.km),
+    payment: widget.payment,
+    createdAt: DateTime.now(),
+  );
+
+  Future<void> _book() async {
+    if (!_form.currentState!.validate()) return;
+    setState(() => _busy = true);
+    final booking = _booking();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'mobile:${widget.session.id}',
+      booking.customerMobile,
+    );
+    try {
+      await Bookings.create(booking);
+      if (mounted) Navigator.pop(context, true);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      final text = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Could not book online'),
+          content: const Text('Check your internet, or send it by text.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Try again later'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Send by text'),
+            ),
+          ],
+        ),
+      );
+      if (text == true && mounted) {
+        await sendBooking(context, messageFor(booking), false);
+      }
+    }
+  }
+
+  Widget _line(String label, double amount) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 2),
+    child: Row(
+      children: [
+        Expanded(child: Text(label)),
+        Text('₱${amount.toStringAsFixed(2)}'),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final rate = rates[widget.service]!;
+    final extra = widget.km > rate.includedKm ? widget.km - rate.includedKm : 0;
+    final total = rate.fare(widget.km);
     final detailsHint = switch (widget.service) {
       Service.sakay => 'Notes for the rider (optional)',
       Service.pabili => 'What should we buy?',
       Service.padala => 'Item, receiver name and number',
     };
-    final ready =
-        _route != null &&
-        (widget.service == Service.sakay || _details.text.trim().isNotEmpty);
-
-    return Scaffold(
-      appBar: AppBar(title: Text('${widget.service.label} booking')),
-      body: Column(
-        children: [
-          SizedBox(
-            height: MediaQuery.sizeOf(context).height * 0.3,
-            child: RideMap(
-              from: _places[0]?.point,
-              to: _places[1]?.point,
-              route: _route?.points,
-              onTap: (point) =>
-                  _setPlace(_active, Place('Pinned on map', point)),
-            ),
-          ),
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        20,
+        20,
+        MediaQuery.viewInsetsOf(context).bottom + 20,
+      ),
+      child: SingleChildScrollView(
+        child: Form(
+          key: _form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Estimated price',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 8),
+              _line('Base fare', rate.base),
+              _line('Extra ${extra.toStringAsFixed(1)} km', extra * rate.perKm),
+              if (rate.serviceFee > 0) _line('Service fee', rate.serviceFee),
+              const Divider(),
+              Row(
                 children: [
-                  _placeTile(0),
-                  _placeTile(1),
-                  const SizedBox(height: 8),
-                  _estimate(),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _name,
-                    textCapitalization: TextCapitalization.words,
-                    decoration: const InputDecoration(labelText: 'Your name'),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _details,
-                    minLines: 2,
-                    maxLines: 5,
-                    onChanged: (_) => setState(() {}),
-                    decoration: InputDecoration(labelText: detailsHint),
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: ready
-                        ? () => _send(
-                            messengerPage.isEmpty
-                                ? null
-                                : Uri.https('m.me', '/$messengerPage'),
-                            _message()!,
-                          )
-                        : null,
-                    icon: const Icon(Icons.chat_bubble_outline),
-                    label: const Text('Book via Messenger'),
-                  ),
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    onPressed: ready
-                        ? () => _send(
-                            Uri.parse(
-                              'sms:$bookingNumber?body='
-                              '${Uri.encodeComponent(_message()!)}',
-                            ),
-                            _message()!,
-                          )
-                        : null,
-                    icon: const Icon(Icons.sms_outlined),
-                    label: const Text('Book via text'),
-                  ),
-                  TextButton.icon(
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => MeterScreen(service: widget.service),
-                      ),
+                  const Expanded(child: Text('Total (rounded up)')),
+                  Text(
+                    '₱$total',
+                    style: const TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.w800,
+                      color: Brand.deep,
                     ),
-                    icon: const Icon(Icons.speed),
-                    label: const Text('Open fare meter'),
                   ),
                 ],
               ),
-            ),
+              Text(
+                '${widget.payment.label}: ${paymentHint(widget.payment)}'
+                '${widget.service == Service.pabili ? '\nCost of items is not included.' : ''}',
+                style: const TextStyle(color: Brand.muted),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _mobile,
+                keyboardType: TextInputType.phone,
+                validator: (v) => RegExp(r'^09\d{9}$').hasMatch(v?.trim() ?? '')
+                    ? null
+                    : 'Use an 11-digit number starting with 09',
+                decoration: const InputDecoration(
+                  labelText: 'Your mobile number',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _details,
+                minLines: 1,
+                maxLines: 4,
+                validator: (v) =>
+                    widget.service != Service.sakay && (v ?? '').trim().isEmpty
+                    ? 'Required'
+                    : null,
+                decoration: InputDecoration(labelText: detailsHint),
+              ),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: _busy ? null : _book,
+                child: Text('Book now · ₱$total'),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

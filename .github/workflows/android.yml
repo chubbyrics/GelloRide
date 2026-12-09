@@ -23,6 +23,17 @@ jobs:
         with:
           channel: stable
           cache: true
+      # Same test signing key between builds, so updates install over the app.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore-v1
+      - name: Create test signing key if missing
+        run: |
+          mkdir -p ~/.android
+          test -f ~/.android/debug.keystore || keytool -genkeypair -keystore ~/.android/debug.keystore \
+            -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
       - run: ./tool/setup_platforms.sh
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
@@ -40,4 +51,4 @@ jobs:
           gh release create "test-${{ github.run_number }}" GelloRide.apk
           --target "${{ github.sha }}"
           --title "GelloRide test build ${{ github.run_number }}"
-          --notes "Test build. Uninstall the previous test build before installing."
+          --notes "Test build. If it will not install, uninstall the previous test build first."

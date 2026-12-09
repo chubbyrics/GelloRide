@@ -20,9 +20,10 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _registering = false;
   bool _hidden = true;
   bool _busy = false;
-  String? _error;
+  String? _message;
 
   bool get _isCustomer => widget.role == Role.customer;
+  bool get _usesEmail => isOnline || _isCustomer;
 
   @override
   void dispose() {
@@ -36,18 +37,40 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!_form.currentState!.validate()) return;
     setState(() {
       _busy = true;
-      _error = null;
+      _message = null;
     });
-    final session = _registering
-        ? await Auth.register(_name.text, _user.text, _password.text)
-        : await Auth.login(widget.role, _user.text, _password.text);
+    try {
+      if (_registering) {
+        final confirm = await Auth.register(
+          _name.text,
+          _user.text,
+          _password.text,
+        );
+        if (!mounted) return;
+        if (confirm) {
+          setState(() {
+            _busy = false;
+            _registering = false;
+            _message = 'Check your email to confirm, then log in.';
+          });
+          return;
+        }
+      } else {
+        await Auth.login(widget.role, _user.text, _password.text);
+      }
+      if (mounted) restart(context);
+    } on AuthError catch (e) {
+      _fail(e.message);
+    } catch (_) {
+      _fail('Could not connect. Check your internet.');
+    }
+  }
+
+  void _fail(String message) {
     if (!mounted) return;
-    if (session != null) return restart(context);
     setState(() {
       _busy = false;
-      _error = _registering
-          ? 'That mobile number already has an account.'
-          : 'Wrong login details.';
+      _message = message;
     });
   }
 
@@ -56,46 +79,28 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final staff = demoStaff[widget.role];
+    final staff = isOnline ? null : demoStaff[widget.role];
     return Scaffold(
-      appBar: AppBar(title: Text('${widget.role.label} login')),
+      backgroundColor: Colors.white,
+      appBar: AppBar(),
       body: Form(
         key: _form,
         child: ListView(
           padding: const EdgeInsets.all(24),
           children: [
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                gradient: heroGradient,
-                borderRadius: BorderRadius.circular(24),
-              ),
-              child: Column(
-                children: [
-                  Icon(
-                    switch (widget.role) {
-                      Role.customer => Icons.person,
-                      Role.driver => Icons.two_wheeler,
-                      Role.admin => Icons.admin_panel_settings,
-                    },
-                    size: 56,
-                    color: Colors.white,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    _registering
-                        ? 'Create your account'
-                        : 'Welcome to GelloRide',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ],
+            Text(
+              _registering
+                  ? 'Create your account'
+                  : _isCustomer
+                  ? 'Log in with email'
+                  : '${widget.role.label} login',
+              style: const TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.w800,
+                color: Brand.deep,
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 24),
             if (_registering) ...[
               TextFormField(
                 controller: _name,
@@ -107,19 +112,18 @@ class _LoginScreenState extends State<LoginScreen> {
             ],
             TextFormField(
               controller: _user,
-              keyboardType: _isCustomer
-                  ? TextInputType.phone
+              keyboardType: _usesEmail
+                  ? TextInputType.emailAddress
                   : TextInputType.text,
               autocorrect: false,
               validator: (v) {
-                if (_registering &&
-                    !RegExp(r'^09\d{9}$').hasMatch(v?.trim() ?? '')) {
-                  return 'Use an 11-digit number starting with 09';
+                if (_registering && !(v ?? '').contains('@')) {
+                  return 'Enter a valid email';
                 }
                 return _required(v);
               },
               decoration: InputDecoration(
-                labelText: _isCustomer ? 'Mobile number' : 'Username',
+                labelText: _usesEmail ? 'Email' : 'Username',
               ),
             ),
             const SizedBox(height: 12),
@@ -138,12 +142,12 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
             ),
-            if (_error != null)
+            if (_message != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: Text(
-                  _error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  _message!,
+                  style: const TextStyle(color: Brand.accent),
                 ),
               ),
             const SizedBox(height: 16),
@@ -155,7 +159,7 @@ class _LoginScreenState extends State<LoginScreen> {
               TextButton(
                 onPressed: () => setState(() {
                   _registering = !_registering;
-                  _error = null;
+                  _message = null;
                 }),
                 child: Text(
                   _registering
