@@ -61,8 +61,8 @@ class WelcomeScreen extends StatelessWidget {
             label: const Text('Continue with email'),
           ),
           const SizedBox(height: 24),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          Wrap(
+            alignment: WrapAlignment.center,
             children: [
               TextButton(
                 onPressed: () => _open(context, Role.driver),
