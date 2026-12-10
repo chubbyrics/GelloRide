@@ -1,0 +1,97 @@
+rules_version = '2';
+
+// Paste into Firebase console > Firestore Database > Rules > Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function profile() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+    function hasRole(r) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && profile().data.role == r;
+    }
+    function isText(v, max) {
+      return v is string && v.size() <= max;
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || hasRole('admin'));
+      // Everyone starts as a customer. Staff roles are set in the console.
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['role', 'full_name'])
+        && request.resource.data.role == 'customer'
+        && isText(request.resource.data.full_name, 100);
+      allow update, delete: if false;
+    }
+
+    match /bookings/{id} {
+      allow read: if signedIn() && (
+        resource.data.customer_id == request.auth.uid
+        || hasRole('admin')
+        || (hasRole('driver')
+            && (resource.data.status == 'pending'
+                || resource.data.driver_id == request.auth.uid)));
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly([
+          'customer_id', 'customer_name', 'customer_mobile', 'service',
+          'pickup', 'pickup_lat', 'pickup_lng',
+          'dropoff', 'dropoff_lat', 'dropoff_lng',
+          'details', 'km', 'fare', 'payment',
+          'status', 'driver_id', 'created_at'])
+        && request.resource.data.keys().hasAll([
+          'customer_id', 'customer_name', 'customer_mobile', 'service',
+          'pickup', 'pickup_lat', 'pickup_lng',
+          'dropoff', 'dropoff_lat', 'dropoff_lng',
+          'details', 'km', 'fare', 'payment',
+          'status', 'driver_id', 'created_at'])
+        && request.resource.data.customer_id == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.driver_id == null
+        && request.resource.data.created_at == request.time
+        && request.resource.data.service in ['sakay', 'pabili', 'padala']
+        && request.resource.data.payment in ['cash', 'gcash', 'maya']
+        && request.resource.data.fare is int
+        && request.resource.data.fare >= 0
+        && request.resource.data.fare <= 100000
+        && request.resource.data.km is number
+        && request.resource.data.km >= 0
+        && isText(request.resource.data.customer_name, 100)
+        && isText(request.resource.data.customer_mobile, 20)
+        && isText(request.resource.data.pickup, 500)
+        && isText(request.resource.data.dropoff, 500)
+        && isText(request.resource.data.details, 1000);
+
+      // Only status and driver_id may ever change.
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'driver_id'])
+        && (
+          // Driver accepts a waiting booking.
+          (hasRole('driver')
+            && resource.data.status == 'pending'
+            && request.resource.data.status == 'accepted'
+            && request.resource.data.driver_id == request.auth.uid)
+          // Driver completes their own booking.
+          || (resource.data.status == 'accepted'
+            && resource.data.driver_id == request.auth.uid
+            && request.resource.data.status == 'completed')
+          // Customer cancels while still waiting.
+          || (resource.data.customer_id == request.auth.uid
+            && resource.data.status == 'pending'
+            && request.resource.data.status == 'cancelled')
+          // Admin cancels a waiting or accepted booking.
+          || (hasRole('admin')
+            && resource.data.status in ['pending', 'accepted']
+            && request.resource.data.status == 'cancelled')
+        );
+
+      allow delete: if false;
+    }
+  }
+}

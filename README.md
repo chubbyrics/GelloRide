@@ -13,19 +13,16 @@ If it will not install over an older test build, uninstall that one first.
 With no database set, the app runs in **demo mode**: everything stays on one phone.
 Customer: sign up with any email. Driver: `driver` / `driver123`. Admin: `admin` / `admin123`.
 
-## Go online (Supabase)
-1. Create a project at supabase.com.
-2. **SQL Editor**: paste all of `supabase/schema.sql` and Run.
-3. Put the **Project URL** and **anon / publishable key** in `lib/core/config.dart`. Never the `service_role` key.
-4. **Authentication > URL Configuration > Redirect URLs**: add `ph.gelloride.gelloride://login-callback`.
-5. Staff accounts: have the person sign up in the app, then run in SQL Editor:
-   `update profiles set role = 'driver' where id = (select id from auth.users where email = 'PERSON@EMAIL');`
-   (use `'admin'` for an admin).
+## Go online (Firebase)
+1. Create a project at console.firebase.google.com.
+2. **Build > Authentication > Get started**: enable **Email/Password** and **Google**.
+3. **Build > Firestore Database > Create database** (production mode, any region).
+4. **Firestore > Rules**: paste all of `firestore.rules` and **Publish**.
+5. **Project settings > Your apps > Add app > Android**. Package name: `ph.gelloride.gelloride`. Skip the download and the remaining steps, but add the **SHA-1 and SHA-256** shown in the latest GitHub release notes (Project settings > the Android app > Add fingerprint).
+6. On that screen copy **API key**, **App ID**, **Sender ID** and **Project ID** into `lib/core/config.dart`. These are not secrets.
+7. Staff accounts: have the person sign up in the app first. Then in **Firestore > users > (their id)** change `role` to `driver` or `admin`. Find their id under Authentication > Users.
 
-## Google sign-in (after Supabase)
-1. In Google Cloud, set up the OAuth consent screen and create an OAuth client of type **Web application**.
-2. Authorized redirect URI: the callback URL shown in Supabase under **Authentication > Providers > Google**.
-3. Paste the client ID and secret into that Supabase screen and enable it. The secret never goes in this repository.
+The signing key used for test builds is kept in GitHub's cache. If GitHub ever clears it, the fingerprints change and you must add the new ones.
 
 ## Payments
 Cash, GCash and Maya are choices recorded on the booking. The customer pays the rider or your number directly. Collecting money inside the app needs a payment gateway and a server.

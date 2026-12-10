@@ -1,7 +1,8 @@
 import 'dart:async';
 
+import 'package:firebase_auth/firebase_auth.dart' as fb;
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 import 'core/config.dart';
 import 'core/theme.dart';
@@ -11,7 +12,14 @@ import 'services/auth.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (isOnline) {
-    await sb.Supabase.initialize(url: supabaseUrl, anonKey: supabaseKey);
+    await Firebase.initializeApp(
+      options: const FirebaseOptions(
+        apiKey: firebaseApiKey,
+        appId: firebaseAppId,
+        messagingSenderId: firebaseMessagingSenderId,
+        projectId: firebaseProjectId,
+      ),
+    );
   }
   runApp(const GelloRideApp());
 }
@@ -25,21 +33,22 @@ class GelloRideApp extends StatefulWidget {
 
 class _GelloRideAppState extends State<GelloRideApp> {
   final _navigator = GlobalKey<NavigatorState>();
-  StreamSubscription<sb.AuthState>? _auth;
+  StreamSubscription<fb.User?>? _auth;
+  bool _first = true;
 
   @override
   void initState() {
     super.initState();
     if (!isOnline) return;
-    // Google sign-in and email links finish outside the login screen.
-    _auth = db.auth.onAuthStateChange.listen((state) {
-      final id = state.session?.user.id;
-      if (state.event != sb.AuthChangeEvent.signedIn ||
-          Auth.busy ||
-          id == null ||
-          id == Auth.shownUserId) {
+    // Google sign-in finishes outside the login screen.
+    _auth = firebaseAuth.authStateChanges().listen((user) {
+      final id = user?.uid;
+      if (_first) {
+        _first = false;
+        Auth.shownUserId ??= id;
         return;
       }
+      if (id == null || Auth.busy || id == Auth.shownUserId) return;
       Auth.shownUserId = id;
       final context = _navigator.currentContext;
       if (context != null) restart(context);

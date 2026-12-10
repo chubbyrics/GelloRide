@@ -85,12 +85,18 @@ class _BookingListState extends State<BookingList> {
   }
 
   Future<void> _load() async {
-    final result = await Bookings.list(widget.session);
-    if (!mounted) return;
-    setState(() {
-      _items = result.items;
-      _offline = result.offline;
-    });
+    try {
+      final result = await Bookings.list(widget.session);
+      if (!mounted) return;
+      setState(() {
+        _items = result.items;
+        _offline = result.offline;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _items ??= []);
+      toast(context, 'Could not load bookings.');
+    }
   }
 
   Future<void> _run(Future<void> Function() action) async {

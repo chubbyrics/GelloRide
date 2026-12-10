@@ -1,10 +1,12 @@
 // EDIT THIS FILE to set your contacts, prices and database.
 import 'fare.dart';
 
-/// From Supabase > Project Settings > API. Leave empty for demo mode.
-/// Use the anon / publishable key only, NEVER the service_role key.
-const supabaseUrl = '';
-const supabaseKey = '';
+/// From Firebase console > Project settings > Your apps > Android app.
+/// Leave empty for demo mode. These values are not secret.
+const firebaseApiKey = '';
+const firebaseAppId = '';
+const firebaseMessagingSenderId = '';
+const firebaseProjectId = '';
 
 /// Facebook Page username, e.g. 'gelloride' for m.me/gelloride.
 const messengerPage = '';

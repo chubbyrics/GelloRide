@@ -1,19 +1,21 @@
-// With a Supabase project in config.dart, accounts are online.
-// Without it, DEMO MODE: accounts live on this phone only.
+// With Firebase values in config.dart, accounts are online.
+// Without them, DEMO MODE: accounts live on this phone only.
 import 'dart:convert';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:crypto/crypto.dart';
+import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 import '../core/config.dart';
 
-const bool isOnline = supabaseUrl != '' && supabaseKey != '';
+const bool isOnline =
+    firebaseApiKey != '' &&
+    firebaseAppId != '' &&
+    firebaseMessagingSenderId != '' &&
+    firebaseProjectId != '';
 
-/// Where Google sign-in and email links return to.
-const authRedirect = 'ph.gelloride.gelloride://login-callback';
-
-sb.SupabaseClient get db => sb.Supabase.instance.client;
+fb.FirebaseAuth get firebaseAuth => fb.FirebaseAuth.instance;
 
 enum Role {
   customer('Passenger / Customer'),
@@ -24,7 +26,7 @@ enum Role {
   final String label;
 }
 
-/// Demo mode only. Online staff accounts are set up in Supabase.
+/// Demo mode only. Online staff accounts are set up in the Firebase console.
 const demoStaff = {
   Role.driver: (user: 'driver', password: 'driver123', name: 'Demo Driver'),
   Role.admin: (user: 'admin', password: 'admin123', name: 'Demo Admin'),
@@ -44,11 +46,12 @@ class AuthError implements Exception {
 
 class Auth {
   static const _session = 'session';
+  static const _timeout = Duration(seconds: 10);
 
   /// Online user the screens currently reflect.
   static String? shownUserId;
 
-  /// True while a password login is still checking the account's role.
+  /// True while our own login or sign-up is running.
   static bool busy = false;
 
   static String _key(String email) => 'customer:$email';
@@ -56,39 +59,63 @@ class Auth {
   static String _hash(String email, String password) =>
       sha256.convert(utf8.encode('$email:$password')).toString();
 
+  static String _friendly(fb.FirebaseAuthException e) => switch (e.code) {
+    'invalid-credential' ||
+    'wrong-password' ||
+    'user-not-found' ||
+    'invalid-email' => 'Wrong email or password.',
+    'email-already-in-use' => 'That email already has an account.',
+    'weak-password' => 'Choose a longer password.',
+    'network-request-failed' => 'No internet connection.',
+    'too-many-requests' => 'Too many tries. Please wait and try again.',
+    'user-disabled' => 'This account is disabled.',
+    'web-context-canceled' || 'canceled' => 'Sign-in was cancelled.',
+    _ => 'Sign-in failed (${e.code}).',
+  };
+
   static Future<Session?> current() async {
     final prefs = await SharedPreferences.getInstance();
     if (isOnline) {
-      final user = db.auth.currentUser;
-      shownUserId = user?.id;
+      final user = firebaseAuth.currentUser;
+      shownUserId = user?.uid;
       if (user == null) return null;
-      return _profile(user.id);
+      return _profile(user);
     }
     final saved = prefs.getStringList(_session);
     if (saved == null || saved.length < 3) return null;
     return Session(Role.values.byName(saved[0]), saved[1], saved[2]);
   }
 
-  /// Reads the role from the server, or the last saved copy when offline.
-  static Future<Session> _profile(String id) async {
+  /// Reads the role from Firestore (creating a customer profile the first
+  /// time), or the last saved copy when offline.
+  static Future<Session> _profile(fb.User user) async {
     final prefs = await SharedPreferences.getInstance();
+    final fallbackName =
+        user.displayName ?? user.email?.split('@').first ?? 'Customer';
     try {
-      final row = await db
-          .from('profiles')
-          .select()
-          .eq('id', id)
-          .single()
-          .timeout(const Duration(seconds: 10));
-      await prefs.setStringList('profile:$id', [
-        row['role'] as String,
-        row['full_name'] as String,
+      final ref = FirebaseFirestore.instance.collection('users').doc(user.uid);
+      var snap = await ref.get().timeout(_timeout);
+      if (!snap.exists) {
+        await ref
+            .set({'role': 'customer', 'full_name': user.displayName ?? ''})
+            .timeout(_timeout);
+        snap = await ref.get().timeout(_timeout);
+      }
+      final data = snap.data()!;
+      await prefs.setStringList('profile:${user.uid}', [
+        data['role'] as String,
+        (data['full_name'] as String?) ?? '',
       ]);
     } catch (_) {
       // Fall through to the saved copy.
     }
-    final saved = prefs.getStringList('profile:$id');
-    if (saved == null) return Session(Role.customer, 'Customer', id);
-    return Session(Role.values.byName(saved[0]), saved[1], id);
+    final saved = prefs.getStringList('profile:${user.uid}');
+    if (saved == null) return Session(Role.customer, fallbackName, user.uid);
+    return Session(
+      Role.values.byName(saved[0]),
+      saved[1].isEmpty ? fallbackName : saved[1],
+      user.uid,
+    );
   }
 
   static Future<Session> _open(Role role, String name, String id) async {
@@ -123,24 +150,24 @@ class Auth {
   ) async {
     busy = true;
     try {
-      final res = await db.auth.signInWithPassword(
+      final cred = await firebaseAuth.signInWithEmailAndPassword(
         email: email,
         password: password,
       );
-      final session = await _profile(res.user!.id);
+      final session = await _profile(cred.user!);
       if (session.role != role) {
-        await db.auth.signOut();
+        await firebaseAuth.signOut();
         throw AuthError('This is not a ${role.label} account.');
       }
       shownUserId = session.id;
-    } on sb.AuthException catch (e) {
-      throw AuthError(e.message);
+    } on fb.FirebaseAuthException catch (e) {
+      throw AuthError(_friendly(e));
     } finally {
       busy = false;
     }
   }
 
-  /// Returns true when the customer must confirm their email first.
+  /// Creates a customer account. Always returns false: no email step.
   static Future<bool> register(
     String name,
     String email,
@@ -148,17 +175,24 @@ class Auth {
   ) async {
     final id = email.trim().toLowerCase();
     if (isOnline) {
+      busy = true;
       try {
-        final res = await db.auth.signUp(
+        final cred = await firebaseAuth.createUserWithEmailAndPassword(
           email: id,
           password: password,
-          data: {'full_name': name.trim()},
-          emailRedirectTo: authRedirect,
         );
-        return res.session == null;
-      } on sb.AuthException catch (e) {
-        throw AuthError(e.message);
+        await cred.user!.updateDisplayName(name.trim());
+        await FirebaseFirestore.instance
+            .collection('users')
+            .doc(cred.user!.uid)
+            .set({'role': 'customer', 'full_name': name.trim()});
+        shownUserId = cred.user!.uid;
+      } on fb.FirebaseAuthException catch (e) {
+        throw AuthError(_friendly(e));
+      } finally {
+        busy = false;
       }
+      return false;
     }
     final prefs = await SharedPreferences.getInstance();
     if (prefs.containsKey(_key(id))) {
@@ -169,6 +203,7 @@ class Auth {
     return false;
   }
 
+  /// The app restarts itself when sign-in finishes (see main.dart).
   static Future<void> google() async {
     if (!isOnline) {
       throw const AuthError(
@@ -176,19 +211,16 @@ class Auth {
       );
     }
     try {
-      await db.auth.signInWithOAuth(
-        sb.OAuthProvider.google,
-        redirectTo: authRedirect,
-      );
-    } on sb.AuthException catch (e) {
-      throw AuthError(e.message);
+      await firebaseAuth.signInWithProvider(fb.GoogleAuthProvider());
+    } on fb.FirebaseAuthException catch (e) {
+      throw AuthError(_friendly(e));
     }
   }
 
   static Future<void> logout() async {
     if (isOnline) {
       shownUserId = null;
-      await db.auth.signOut();
+      await firebaseAuth.signOut();
       return;
     }
     final prefs = await SharedPreferences.getInstance();
