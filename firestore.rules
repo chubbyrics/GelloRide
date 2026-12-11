@@ -93,5 +93,35 @@ service cloud.firestore {
 
       allow delete: if false;
     }
+
+    // The rider's live GPS position. One document per booking.
+    match /driver_locations/{bookingId} {
+      function booking() {
+        return get(/databases/$(database)/documents/bookings/$(bookingId)).data;
+      }
+
+      // The customer can follow the rider only while the booking is active.
+      allow read: if signedIn() && (
+        (booking().customer_id == request.auth.uid
+          && booking().status == 'accepted')
+        || booking().driver_id == request.auth.uid
+        || hasRole('admin'));
+
+      allow create, update: if signedIn() && hasRole('driver')
+        && booking().driver_id == request.auth.uid
+        && booking().status == 'accepted'
+        && request.resource.data.keys().hasOnly(
+             ['driver_id', 'lat', 'lng', 'updated_at'])
+        && request.resource.data.keys().hasAll(
+             ['driver_id', 'lat', 'lng', 'updated_at'])
+        && request.resource.data.driver_id == request.auth.uid
+        && request.resource.data.lat is number
+        && request.resource.data.lat >= -90 && request.resource.data.lat <= 90
+        && request.resource.data.lng is number
+        && request.resource.data.lng >= -180 && request.resource.data.lng <= 180
+        && request.resource.data.updated_at == request.time;
+
+      allow delete: if false;
+    }
   }
 }

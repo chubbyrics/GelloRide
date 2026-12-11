@@ -67,6 +67,6 @@ class _GelloRideAppState extends State<GelloRideApp> {
     navigatorKey: _navigator,
     debugShowCheckedModeBanner: false,
     theme: brandTheme(),
-    home: const AuthGate(),
+    home: const AuthGate(minSplash: Duration(milliseconds: 2200)),
   );
 }

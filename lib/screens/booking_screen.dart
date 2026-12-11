@@ -100,6 +100,46 @@ class _BookingScreenState extends State<BookingScreen> {
     if (place != null && mounted) await _setPlace(i, place);
   }
 
+  /// Lets the customer pick a point by search, GPS or a pin on the map.
+  Future<void> _choose(int i) async {
+    setState(() => _active = i);
+    final how = await showModalBottomSheet<String>(
+      context: context,
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.search),
+              title: const Text('Search a place'),
+              onTap: () => Navigator.pop(c, 'search'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.my_location),
+              title: const Text('Use my current location'),
+              onTap: () => Navigator.pop(c, 'gps'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.push_pin),
+              title: const Text('Pin on the map'),
+              subtitle: const Text('Tap the exact spot on the map'),
+              onTap: () => Navigator.pop(c, 'pin'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    switch (how) {
+      case 'search':
+        await _search(i);
+      case 'gps':
+        await _useMyLocation(i);
+      case 'pin':
+        _say('Tap the map to set: ${_title(i)}');
+    }
+  }
+
   Widget _placeRow(int i) => ListTile(
     dense: true,
     selected: _active == i,
@@ -114,7 +154,7 @@ class _BookingScreenState extends State<BookingScreen> {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     ),
-    onTap: () => _search(i),
+    onTap: () => _choose(i),
     trailing: IconButton(
       tooltip: 'Use my location',
       onPressed: () => _useMyLocation(i),
@@ -226,6 +266,16 @@ class _BookingScreenState extends State<BookingScreen> {
                     children: [
                       _placeRow(0),
                       _placeRow(1),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 16, top: 2),
+                        child: Text(
+                          'Tap the map to place: ${_title(_active)}',
+                          style: const TextStyle(
+                            color: Brand.muted,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
                       const SizedBox(height: 8),
                       _fare(),
                       ListTile(

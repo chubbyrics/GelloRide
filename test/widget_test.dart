@@ -7,6 +7,9 @@ import 'package:gelloride/core/booking.dart';
 import 'package:gelloride/screens/customer_screen.dart';
 import 'package:gelloride/services/auth.dart';
 import 'package:gelloride/services/bookings.dart';
+import 'package:gelloride/services/geo.dart';
+import 'package:gelloride/services/tracking.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -140,5 +143,32 @@ void main() {
     expect(find.text('Sakay'), findsOneWidget);
     expect(find.text('Pabili'), findsOneWidget);
     expect(find.text('Padala'), findsOneWidget);
+  });
+
+  test('arrival time text', () {
+    expect(etaText(1), 'Arriving in about 1 min');
+    expect(etaText(7), 'Arriving in about 7 min');
+    expect(agoText(const Duration(seconds: 10)), 'just now');
+    expect(agoText(const Duration(minutes: 3)), '3 min ago');
+    // 5 km at the 25 km/h town guess is 12 minutes.
+    expect(RouteInfo(5, const <LatLng>[], isRough: true).etaMinutes, 12);
+    expect(
+      RouteInfo(5, const <LatLng>[], isRough: false, minutes: 8.2).etaMinutes,
+      9,
+    );
+  });
+
+  testWidgets('opens on the loading page, then the sign-in page', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1080, 2400);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const GelloRideApp());
+    await tester.pump();
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('Loading...'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('Continue with email'), findsOneWidget);
   });
 }

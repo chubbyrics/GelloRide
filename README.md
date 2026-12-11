@@ -24,6 +24,13 @@ Customer: sign up with any email. Driver: `driver` / `driver123`. Admin: `admin`
 
 The signing key used for test builds is kept in GitHub's cache. If GitHub ever clears it, the fingerprints change and you must add the new ones.
 
+## Rider tracking
+When a driver accepts a booking, the driver's app starts sharing GPS (about every 8 seconds, also with the screen off) until the booking is completed or cancelled. The customer taps **Track rider** in Activity to see the rider on the map with a distance and arrival time to the pickup point.
+- Needs Firebase set up, and the updated `firestore.rules` published (it adds `driver_locations`).
+- The driver must allow location access and keep GPS on.
+- In demo mode the customer sees a simulated rider, so the screen can be checked on one phone.
+- Arrival time comes from the route server, or a rough 25 km/h guess if it is unavailable.
+
 ## Payments
 Cash, GCash and Maya are choices recorded on the booking. The customer pays the rider or your number directly. Collecting money inside the app needs a payment gateway and a server.
 

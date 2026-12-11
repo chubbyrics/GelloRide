@@ -1,27 +1,40 @@
 import 'package:flutter/material.dart';
 
 import '../services/auth.dart';
+import '../services/tracking.dart';
 import 'customer_screen.dart';
+import 'splash_screen.dart';
 import 'staff_screens.dart';
 import 'welcome_screen.dart';
 
 /// Shows the right screen for whoever is signed in.
 class AuthGate extends StatefulWidget {
-  const AuthGate({super.key});
+  const AuthGate({super.key, this.minSplash = Duration.zero});
+
+  /// Shows the opening page for at least this long.
+  final Duration minSplash;
 
   @override
   State<AuthGate> createState() => _AuthGateState();
 }
 
 class _AuthGateState extends State<AuthGate> {
-  late final Future<Session?> _session = Auth.current();
+  late final Future<Session?> _session = _load();
+
+  Future<Session?> _load() async {
+    final results = await Future.wait<Object?>([
+      Auth.current(),
+      Future<void>.delayed(widget.minSplash),
+    ]);
+    return results[0] as Session?;
+  }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<Session?>(
     future: _session,
     builder: (context, snapshot) {
       if (snapshot.connectionState != ConnectionState.done) {
-        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+        return const SplashScreen();
       }
       final session = snapshot.data;
       if (session == null) return const WelcomeScreen();
@@ -42,6 +55,7 @@ void restart(BuildContext context) => Navigator.pushAndRemoveUntil(
 );
 
 Future<void> signOut(BuildContext context) async {
+  await DriverTracker.stop();
   await Auth.logout();
   if (context.mounted) restart(context);
 }

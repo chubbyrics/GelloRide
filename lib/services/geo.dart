@@ -75,10 +75,16 @@ Future<List<Place>> _googleSearch(String query) async {
   ];
 }
 
+/// Google sends durations as text such as "312s"; returns minutes.
+double? _minutes(Object? text) {
+  final s = double.tryParse('$text'.replaceAll('s', ''));
+  return s == null ? null : s / 60;
+}
+
 Future<RouteInfo> _googleRoute(LatLng from, LatLng to) async {
   final data = await _google(
     'https://routes.googleapis.com/directions/v2:computeRoutes',
-    'routes.distanceMeters,routes.polyline.geoJsonLinestring',
+    'routes.distanceMeters,routes.duration,routes.polyline.geoJsonLinestring',
     {
       'origin': {
         'location': {'latLng': _latLng(from)},
@@ -95,6 +101,7 @@ Future<RouteInfo> _googleRoute(LatLng from, LatLng to) async {
     (route['distanceMeters'] as num) / 1000,
     _line(route['polyline']['geoJsonLinestring']['coordinates'] as List),
     isRough: false,
+    minutes: _minutes(route['duration']),
   );
 }
 
@@ -105,11 +112,20 @@ class Place {
 }
 
 class RouteInfo {
-  const RouteInfo(this.km, this.points, {required this.isRough});
+  const RouteInfo(this.km, this.points, {required this.isRough, this.minutes});
   final double km;
   final List<LatLng> points;
   final bool isRough;
+
+  /// Driving time from the route server, when it gave one.
+  final double? minutes;
+
+  /// Server time, or a guess at motorcycle speed in town.
+  int get etaMinutes => (minutes ?? roughMinutes(km)).ceil().clamp(1, 999);
 }
+
+/// About 25 km/h average in town.
+double roughMinutes(double km) => km / 25 * 60;
 
 Future<List<Place>> searchPlaces(String query) async {
   if (useGoogleMaps) return _googleSearch(query);
@@ -145,10 +161,15 @@ Future<RouteInfo> findRoute(LatLng from, LatLng to) async {
     );
     final res = await http.get(uri, headers: _headers).timeout(_timeout);
     final route = (jsonDecode(res.body)['routes'] as List).first;
-    return RouteInfo((route['distance'] as num) / 1000, [
-      for (final c in route['geometry']['coordinates'] as List)
-        LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()),
-    ], isRough: false);
+    return RouteInfo(
+      (route['distance'] as num) / 1000,
+      [
+        for (final c in route['geometry']['coordinates'] as List)
+          LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()),
+      ],
+      isRough: false,
+      minutes: (route['duration'] as num) / 60,
+    );
   } catch (_) {
     final straight = metersBetween(
       from.latitude,

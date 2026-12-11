@@ -10,8 +10,10 @@ import '../core/message.dart';
 import '../core/theme.dart';
 import '../services/auth.dart';
 import '../services/bookings.dart';
+import '../services/tracking.dart';
 import 'auth_gate.dart';
 import 'customer_screen.dart';
+import 'tracking_screen.dart';
 
 String mapPin(double lat, double lng) =>
     'https://maps.google.com/?q=${lat.toStringAsFixed(6)},${lng.toStringAsFixed(6)}';
@@ -68,6 +70,7 @@ class _BookingListState extends State<BookingList> {
   List<Booking>? _items;
   bool _offline = false;
   Timer? _timer;
+  bool _warnedLocation = false;
 
   @override
   void initState() {
@@ -92,10 +95,29 @@ class _BookingListState extends State<BookingList> {
         _items = result.items;
         _offline = result.offline;
       });
+      if (!result.offline) await _syncTracking(result.items);
     } catch (_) {
       if (!mounted) return;
       setState(() => _items ??= []);
       toast(context, 'Could not load bookings.');
+    }
+  }
+
+  /// Drivers share GPS while they have an accepted booking.
+  Future<void> _syncTracking(List<Booking> items) async {
+    if (widget.session.role != Role.driver || !isOnline) return;
+    final job = items
+        .where(
+          (b) =>
+              b.status == BookingStatus.accepted &&
+              b.driverId == widget.session.id,
+        )
+        .firstOrNull;
+    if (job == null) return DriverTracker.stop();
+    final problem = await DriverTracker.start(job.id);
+    if (problem != null && mounted && !_warnedLocation) {
+      _warnedLocation = true;
+      toast(context, 'Customers cannot see you yet. $problem');
     }
   }
 
@@ -120,6 +142,16 @@ class _BookingListState extends State<BookingList> {
     );
     return switch (widget.session.role) {
       Role.customer => [
+        if (b.status == BookingStatus.accepted)
+          FilledButton.tonal(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => TrackingScreen(booking: b),
+              ),
+            ),
+            child: const Text('Track rider'),
+          ),
         TextButton(
           onPressed: () => sendBooking(context, messageFor(b), true),
           child: const Text('Messenger'),
@@ -196,6 +228,21 @@ class _BookingListState extends State<BookingList> {
             Text('From: ${b.pickup}'),
             Text('To: ${b.dropoff}'),
             if (b.details.isNotEmpty) Text('Details: ${b.details}'),
+            if (widget.session.role == Role.driver &&
+                b.status == BookingStatus.accepted &&
+                isOnline)
+              ValueListenableBuilder<String?>(
+                valueListenable: DriverTracker.active,
+                builder: (context, id, child) => Text(
+                  id == b.id
+                      ? 'Sharing your location with the customer'
+                      : 'Location sharing is off',
+                  style: TextStyle(
+                    color: id == b.id ? Brand.blue : Brand.accent,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
             if (widget.session.role != Role.customer)
               Text('${b.customerName} · ${b.customerMobile}'),
             Text(
