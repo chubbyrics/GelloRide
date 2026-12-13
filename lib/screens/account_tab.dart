@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../core/booking.dart';
 import '../core/theme.dart';
 import '../services/auth.dart';
 import 'auth_gate.dart';
