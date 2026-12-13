@@ -3,6 +3,7 @@ name: Build Android APK
 on:
   push:
     branches: [main]
+    paths-ignore: ["api/**", ".github/workflows/api.yml"]
   workflow_dispatch:
 
 permissions:

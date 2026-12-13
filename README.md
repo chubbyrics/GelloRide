@@ -91,3 +91,6 @@ Without a key the app uses OpenStreetMap. To use Google Maps:
 flutter pub get
 flutter run
 ```
+
+## Backend (new)
+The PostgreSQL + NestJS server lives in `api/` (see `api/README.md`). The Flutter apps still use Firebase until they are moved over.
