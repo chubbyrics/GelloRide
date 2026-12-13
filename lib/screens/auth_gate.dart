@@ -6,6 +6,7 @@ import '../services/auth.dart';
 import '../services/push.dart';
 import '../services/tracking.dart';
 import 'customer_screen.dart';
+import 'intro_screen.dart';
 import 'splash_screen.dart';
 import 'staff_screens.dart';
 import 'welcome_screen.dart';
@@ -23,13 +24,16 @@ class AuthGate extends StatefulWidget {
 
 class _AuthGateState extends State<AuthGate> {
   late final Future<Session?> _session = _load();
+  bool _showIntro = false;
 
   Future<Session?> _load() async {
     final results = await Future.wait<Object?>([
       Auth.current(),
+      introSeen(),
       Future<void>.delayed(widget.minSplash),
     ]);
     final session = results[0] as Session?;
+    _showIntro = session == null && results[1] == false;
     if (session != null) unawaited(Push.join(session));
     return session;
   }
@@ -42,7 +46,11 @@ class _AuthGateState extends State<AuthGate> {
         return const SplashScreen();
       }
       final session = snapshot.data;
-      if (session == null) return const WelcomeScreen();
+      if (session == null) {
+        return _showIntro
+            ? IntroScreen(onDone: () => setState(() => _showIntro = false))
+            : const WelcomeScreen();
+      }
       return switch (session.role) {
         Role.customer => CustomerScreen(session: session),
         Role.driver => DriverScreen(session: session),

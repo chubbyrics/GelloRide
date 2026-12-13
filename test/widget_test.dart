@@ -120,7 +120,7 @@ void main() {
   });
 
   testWidgets('signed out shows the sign-in choices', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'intro_seen': true});
     tester.view.physicalSize = const Size(1080, 3000);
     addTearDown(tester.view.reset);
     await tester.pumpWidget(const GelloRideApp());
@@ -197,7 +197,7 @@ void main() {
   testWidgets('opens on the loading page, then the sign-in page', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'intro_seen': true});
     tester.view.physicalSize = const Size(1080, 2400);
     addTearDown(tester.view.reset);
     await tester.pumpWidget(const GelloRideApp());
@@ -205,6 +205,26 @@ void main() {
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
     expect(find.text('Loading...'), findsOneWidget);
     await tester.pumpAndSettle();
+    expect(find.text('Continue with email'), findsOneWidget);
+  });
+
+  testWidgets('first launch shows three intro slides, then login', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1080, 2400);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const GelloRideApp());
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text('Ride across Southern Leyte'), findsOneWidget);
+    await tester.tap(find.text('Next'));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('Pabili and Padala'), findsOneWidget);
+    await tester.tap(find.text('Next'));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('Track and pay your way'), findsOneWidget);
+    await tester.tap(find.text('Get started'));
+    await tester.pump(const Duration(milliseconds: 600));
     expect(find.text('Continue with email'), findsOneWidget);
   });
 }
