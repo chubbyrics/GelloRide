@@ -7,3 +7,4 @@ build/
 android/
 ios/
 pubspec.lock
+node_modules/

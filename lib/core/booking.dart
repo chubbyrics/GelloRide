@@ -3,7 +3,8 @@ import 'fare.dart';
 enum Payment {
   cash('Cash'),
   gcash('GCash'),
-  maya('Maya');
+  maya('Maya'),
+  card('Card');
 
   const Payment(this.label);
   final String label;
@@ -39,6 +40,9 @@ class Booking {
     this.status = BookingStatus.pending,
     this.driverId,
     required this.createdAt,
+    this.paymentStatus = 'unpaid',
+    this.rating,
+    this.ratingComment = '',
   });
 
   final String id, customerId, customerName, customerMobile;
@@ -51,12 +55,25 @@ class Booking {
   final String? driverId;
   final DateTime createdAt;
 
-  Booking copyWith({BookingStatus? status, String? driverId}) =>
-      Booking.fromJson({
-        ...toJson(),
-        if (status != null) 'status': status.name,
-        if (driverId != null) 'driver_id': driverId,
-      });
+  /// unpaid, paid, or review (paid amount needs a look). Set by the server.
+  final String paymentStatus;
+  final int? rating;
+  final String ratingComment;
+
+  bool get isPaid => paymentStatus == 'paid';
+
+  Booking copyWith({
+    BookingStatus? status,
+    String? driverId,
+    int? rating,
+    String? ratingComment,
+  }) => Booking.fromJson({
+    ...toJson(),
+    if (rating != null) 'rating': rating,
+    if (ratingComment != null) 'rating_comment': ratingComment,
+    if (status != null) 'status': status.name,
+    if (driverId != null) 'driver_id': driverId,
+  });
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -77,6 +94,9 @@ class Booking {
     'status': status.name,
     'driver_id': driverId,
     'created_at': createdAt.toUtc().toIso8601String(),
+    'payment_status': paymentStatus,
+    'rating': rating,
+    'rating_comment': ratingComment,
   };
 
   factory Booking.fromJson(Map<String, dynamic> j) => Booking(
@@ -98,5 +118,8 @@ class Booking {
     status: BookingStatus.values.byName(j['status'] as String),
     driverId: j['driver_id'] as String?,
     createdAt: DateTime.parse(j['created_at'] as String).toLocal(),
+    paymentStatus: (j['payment_status'] as String?) ?? 'unpaid',
+    rating: (j['rating'] as num?)?.toInt(),
+    ratingComment: (j['rating_comment'] as String?) ?? '',
   );
 }

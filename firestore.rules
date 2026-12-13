@@ -15,6 +15,9 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && profile().data.role == r;
     }
+    function isOnlineDriver() {
+      return hasRole('driver') && profile().data.get('online', false) == true;
+    }
     function isText(v, max) {
       return v is string && v.size() <= max;
     }
@@ -26,16 +29,21 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['role', 'full_name'])
         && request.resource.data.role == 'customer'
         && isText(request.resource.data.full_name, 100);
-      allow update, delete: if false;
+      // A driver may switch only their own online status.
+      allow update: if signedIn() && request.auth.uid == uid
+        && hasRole('driver')
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['online'])
+        && request.resource.data.online is bool;
+      allow delete: if false;
     }
 
     match /bookings/{id} {
       allow read: if signedIn() && (
         resource.data.customer_id == request.auth.uid
         || hasRole('admin')
-        || (hasRole('driver')
-            && (resource.data.status == 'pending'
-                || resource.data.driver_id == request.auth.uid)));
+        || resource.data.driver_id == request.auth.uid
+        || (resource.data.status == 'pending' && isOnlineDriver()));
 
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly([
@@ -55,7 +63,7 @@ service cloud.firestore {
         && request.resource.data.driver_id == null
         && request.resource.data.created_at == request.time
         && request.resource.data.service in ['sakay', 'pabili', 'padala']
-        && request.resource.data.payment in ['cash', 'gcash', 'maya']
+        && request.resource.data.payment in ['cash', 'gcash', 'maya', 'card']
         && request.resource.data.fare is int
         && request.resource.data.fare >= 0
         && request.resource.data.fare <= 100000
@@ -67,29 +75,41 @@ service cloud.firestore {
         && isText(request.resource.data.dropoff, 500)
         && isText(request.resource.data.details, 1000);
 
-      // Only status and driver_id may ever change.
-      allow update: if signedIn()
-        && request.resource.data.diff(resource.data).affectedKeys()
+      // Status changes: only status and driver_id may change.
+      // Payment fields are written by the server only.
+      allow update: if signedIn() && (
+        (request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['status', 'driver_id'])
-        && (
-          // Driver accepts a waiting booking.
-          (hasRole('driver')
-            && resource.data.status == 'pending'
-            && request.resource.data.status == 'accepted'
-            && request.resource.data.driver_id == request.auth.uid)
-          // Driver completes their own booking.
-          || (resource.data.status == 'accepted'
-            && resource.data.driver_id == request.auth.uid
-            && request.resource.data.status == 'completed')
-          // Customer cancels while still waiting.
-          || (resource.data.customer_id == request.auth.uid
-            && resource.data.status == 'pending'
-            && request.resource.data.status == 'cancelled')
-          // Admin cancels a waiting or accepted booking.
-          || (hasRole('admin')
-            && resource.data.status in ['pending', 'accepted']
-            && request.resource.data.status == 'cancelled')
-        );
+          && (
+            // Driver accepts a waiting booking.
+            (isOnlineDriver()
+              && resource.data.status == 'pending'
+              && request.resource.data.status == 'accepted'
+              && request.resource.data.driver_id == request.auth.uid)
+            // Driver completes their own booking.
+            || (resource.data.status == 'accepted'
+              && resource.data.driver_id == request.auth.uid
+              && request.resource.data.status == 'completed')
+            // Customer cancels while still waiting.
+            || (resource.data.customer_id == request.auth.uid
+              && resource.data.status == 'pending'
+              && request.resource.data.status == 'cancelled')
+            // Admin cancels a waiting or accepted booking.
+            || (hasRole('admin')
+              && resource.data.status in ['pending', 'accepted']
+              && request.resource.data.status == 'cancelled')
+          ))
+        // Customer rates a completed trip once.
+        || (resource.data.customer_id == request.auth.uid
+          && resource.data.status == 'completed'
+          && !('rating' in resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['rating', 'rating_comment'])
+          && request.resource.data.rating is int
+          && request.resource.data.rating >= 1
+          && request.resource.data.rating <= 5
+          && isText(request.resource.data.get('rating_comment', ''), 300))
+      );
 
       allow delete: if false;
     }

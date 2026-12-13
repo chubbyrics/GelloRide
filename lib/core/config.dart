@@ -8,6 +8,13 @@ const firebaseAppId = '';
 const firebaseMessagingSenderId = '';
 const firebaseProjectId = '';
 
+/// Turn on after the PayMongo server part is deployed (see README).
+/// When false, GCash and Maya stay manual: the customer pays the rider.
+const payMongoEnabled = false;
+
+/// Region where the Cloud Functions run (see functions/index.js).
+const functionsRegion = 'asia-southeast1';
+
 /// Facebook Page username, e.g. 'gelloride' for m.me/gelloride.
 const messengerPage = '';
 

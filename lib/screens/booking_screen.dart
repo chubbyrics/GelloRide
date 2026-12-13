@@ -9,6 +9,7 @@ import '../core/fare.dart';
 import '../core/theme.dart';
 import '../services/auth.dart';
 import '../services/bookings.dart';
+import '../services/payments.dart';
 import '../services/geo.dart';
 import '../widgets/ride_map.dart';
 import 'auth_gate.dart';
@@ -382,7 +383,16 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
       booking.customerMobile,
     );
     try {
-      await Bookings.create(booking);
+      final id = await Bookings.create(booking);
+      if (Payments.isOnlineMethod(booking.payment)) {
+        final problem = await Payments.pay(id, booking.payment);
+        if (problem != null && mounted) {
+          toast(
+            context,
+            'Booking sent. $problem You can pay from Activity (Pay now).',
+          );
+        }
+      }
       if (mounted) Navigator.pop(context, true);
     } catch (_) {
       if (!mounted) return;

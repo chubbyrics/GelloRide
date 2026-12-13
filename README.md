@@ -31,8 +31,38 @@ When a driver accepts a booking, the driver's app starts sharing GPS (about ever
 - In demo mode the customer sees a simulated rider, so the screen can be checked on one phone.
 - Arrival time comes from the route server, or a rough 25 km/h guess if it is unavailable.
 
-## Payments
-Cash, GCash and Maya are choices recorded on the booking. The customer pays the rider or your number directly. Collecting money inside the app needs a payment gateway and a server.
+## Payments (PayMongo: GCash, Maya, card)
+Cash is always available. Online payment needs a small server part, because PayMongo's secret key must never be inside the app.
+
+**What you need**
+1. A **PayMongo account**, activated for live payments (they ask for business details and documents; this can take days, so start early). Test mode works immediately.
+2. The Firebase project on the **Blaze (pay-as-you-go)** plan. It is required to deploy functions and has a monthly free allowance, so a small app usually costs very little. Create the Firestore database in **Singapore (asia-southeast1)**.
+3. In PayMongo **Settings > Payment Methods**, enable GCash, Maya and Cards.
+
+**Set up (once)**
+```
+npm install -g firebase-tools
+firebase login
+firebase use YOUR_PROJECT_ID
+cd functions && npm install && cd ..
+firebase functions:secrets:set PAYMONGO_SECRET_KEY      # paste sk_test_... (later sk_live_...)
+firebase functions:secrets:set PAYMONGO_WEBHOOK_SECRET  # paste after step below
+firebase deploy                                         # functions, rules and the payment result pages
+```
+Then create the webhook in PayMongo (Developers > Webhooks) for the event `checkout_session.payment.paid`, with URL `https://asia-southeast1-YOUR_PROJECT_ID.cloudfunctions.net/paymongoWebhook`. PayMongo shows its signing secret once: save it as `PAYMONGO_WEBHOOK_SECRET` and run `firebase deploy` again.
+
+Finally set `payMongoEnabled = true` in `lib/core/config.dart`, push, and install the new build. Test with PayMongo test keys first.
+
+**How it works:** the customer books, the app asks the server to create a PayMongo checkout, the customer pays on PayMongo's page, and PayMongo's webhook marks the booking **Paid**. The server checks the price against `functions/rates.js` before charging, and verifies PayMongo's signature on every webhook.
+
+**Rates live in two places** (`lib/core/config.dart` and `functions/rates.js`). Change both. A test fails if they differ.
+
+**Fees** are charged by PayMongo per payment (see paymongo.com/pricing). Refunds are done in the PayMongo dashboard; the admin screen flags paid bookings that were cancelled.
+
+## Phone alerts and staff
+Drivers who are **online** get an alert for each new booking. Customers get alerts when a rider accepts, when the trip is done and when a payment is received. These use Firebase Cloud Messaging through the deployed functions.
+
+The first admin is set in the Firebase console (Firestore > users > their id > `role` = `admin`). After that, admins add drivers from the **Drivers** tab by email.
 
 ## Google Maps (optional)
 Without a key the app uses OpenStreetMap. To use Google Maps:

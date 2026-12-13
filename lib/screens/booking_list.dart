@@ -10,6 +10,8 @@ import '../core/message.dart';
 import '../core/theme.dart';
 import '../services/auth.dart';
 import '../services/bookings.dart';
+import '../services/driver_status.dart';
+import '../services/payments.dart';
 import '../services/tracking.dart';
 import 'auth_gate.dart';
 import 'customer_screen.dart';
@@ -75,21 +77,36 @@ class _BookingListState extends State<BookingList> {
   @override
   void initState() {
     super.initState();
-    _load();
+    _start();
     if (isOnline) {
       _timer = Timer.periodic(const Duration(seconds: 15), (_) => _load());
     }
   }
 
+  bool get _isDriver => widget.session.role == Role.driver;
+
+  Future<void> _start() async {
+    if (_isDriver) {
+      await DriverStatus.load(widget.session);
+      // Reload when the driver goes online or offline.
+      DriverStatus.online.addListener(_load);
+    }
+    await _load();
+  }
+
   @override
   void dispose() {
+    if (_isDriver) DriverStatus.online.removeListener(_load);
     _timer?.cancel();
     super.dispose();
   }
 
   Future<void> _load() async {
     try {
-      final result = await Bookings.list(widget.session);
+      final result = await Bookings.list(
+        widget.session,
+        driverOnline: DriverStatus.online.value,
+      );
       if (!mounted) return;
       setState(() {
         _items = result.items;
@@ -132,7 +149,86 @@ class _BookingListState extends State<BookingList> {
     await _load();
   }
 
+  Future<void> _payNow(Booking b) async {
+    final problem = await Payments.pay(b.id, b.payment);
+    if (problem != null && mounted) toast(context, problem);
+  }
+
+  Future<void> _rate(Booking b) async {
+    var stars = 5;
+    final comment = TextEditingController();
+    final send = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setStars) => AlertDialog(
+          title: const Text('Rate your rider'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  for (var i = 1; i <= 5; i++)
+                    IconButton(
+                      tooltip: '$i stars',
+                      onPressed: () => setStars(() => stars = i),
+                      icon: Icon(
+                        i <= stars ? Icons.star : Icons.star_border,
+                        color: Brand.accent,
+                        size: 32,
+                      ),
+                    ),
+                ],
+              ),
+              TextField(
+                controller: comment,
+                maxLength: 300,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Comment (optional)',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Later'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Send'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final text = comment.text;
+    comment.dispose();
+    if (send == true) await _run(() => Bookings.rate(b.id, stars, text));
+  }
+
+  String _payLabel(Booking b) {
+    if (b.payment == Payment.cash) return 'Cash';
+    if (b.isPaid) return 'Paid via ${b.payment.label}';
+    if (b.paymentStatus == 'review')
+      return '${b.payment.label} (payment needs review)';
+    return Payments.usesPayMongo
+        ? '${b.payment.label} (not paid yet)'
+        : b.payment.label;
+  }
+
   List<Widget> _actions(Booking b) {
+    if (widget.session.role == Role.customer &&
+        b.status == BookingStatus.completed &&
+        b.rating == null) {
+      return [
+        FilledButton.tonal(
+          onPressed: () => _rate(b),
+          child: const Text('Rate rider'),
+        ),
+      ];
+    }
     final active =
         b.status == BookingStatus.pending || b.status == BookingStatus.accepted;
     if (!active) return const [];
@@ -142,6 +238,11 @@ class _BookingListState extends State<BookingList> {
     );
     return switch (widget.session.role) {
       Role.customer => [
+        if (Payments.isOnlineMethod(b.payment) && b.paymentStatus == 'unpaid')
+          FilledButton(
+            onPressed: () => _payNow(b),
+            child: Text('Pay now · ₱${b.fare}'),
+          ),
         if (b.status == BookingStatus.accepted)
           FilledButton.tonal(
             onPressed: () => Navigator.push(
@@ -228,6 +329,28 @@ class _BookingListState extends State<BookingList> {
             Text('From: ${b.pickup}'),
             Text('To: ${b.dropoff}'),
             if (b.details.isNotEmpty) Text('Details: ${b.details}'),
+            if (b.rating != null)
+              Text(
+                'Rating: ${'★' * b.rating!}${b.ratingComment.isEmpty ? '' : ' "${b.ratingComment}"'}',
+              ),
+            if (b.isPaid && widget.session.role == Role.driver)
+              const Text(
+                'Paid online. Do not collect cash.',
+                style: TextStyle(
+                  color: Brand.blue,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            if (b.isPaid &&
+                b.status == BookingStatus.cancelled &&
+                widget.session.role == Role.admin)
+              const Text(
+                'Paid online, then cancelled: refund it in the PayMongo dashboard.',
+                style: TextStyle(
+                  color: Brand.accent,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             if (widget.session.role == Role.driver &&
                 b.status == BookingStatus.accepted &&
                 isOnline)
@@ -246,7 +369,7 @@ class _BookingListState extends State<BookingList> {
             if (widget.session.role != Role.customer)
               Text('${b.customerName} · ${b.customerMobile}'),
             Text(
-              '${b.payment.label} · ${b.km.toStringAsFixed(1)} km · '
+              '${_payLabel(b)} · ${b.km.toStringAsFixed(1)} km · '
               '${t.month}/${t.day} ${t.hour}:${t.minute.toString().padLeft(2, '0')}',
               style: const TextStyle(color: Brand.muted),
             ),
@@ -256,6 +379,27 @@ class _BookingListState extends State<BookingList> {
               children: _actions(b),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// Trips, earnings and average rating for the driver.
+  Widget _driverSummary(List<Booking> items) {
+    final mine = items.where(
+      (b) =>
+          b.status == BookingStatus.completed &&
+          b.driverId == widget.session.id,
+    );
+    final rated = mine.where((b) => b.rating != null).toList();
+    final stars = rated.isEmpty
+        ? 'no ratings yet'
+        : '${(rated.fold(0, (s, b) => s + b.rating!) / rated.length).toStringAsFixed(1)} ★ (${rated.length})';
+    return Card(
+      child: ListTile(
+        title: Text('${mine.length} trips completed · $stars'),
+        subtitle: Text(
+          'Fares: ₱${mine.fold(0, (s, b) => s + b.fare)} (latest 100 bookings)',
         ),
       ),
     );
@@ -296,6 +440,7 @@ class _BookingListState extends State<BookingList> {
                 ),
               ),
             ),
+          if (_isDriver) _driverSummary(items),
           if (items.isEmpty)
             const Padding(
               padding: EdgeInsets.all(48),

@@ -44,12 +44,17 @@ class Bookings {
 
   /// Online bookings are written with a transaction, so they fail cleanly
   /// when there is no internet instead of being sent later by surprise.
-  static Future<void> create(Booking booking) async {
+  /// Returns the new booking's id.
+  static Future<String> create(Booking booking) async {
     if (!isOnline) {
-      return _write(_local, [booking, ...await _read(_local)]);
+      await _write(_local, [booking, ...await _read(_local)]);
+      return booking.id;
     }
     final row = booking.toJson()
       ..remove('id')
+      ..remove('payment_status')
+      ..remove('rating')
+      ..remove('rating_comment')
       ..['customer_id'] = firebaseAuth.currentUser!.uid
       ..['status'] = 'pending'
       ..['driver_id'] = null
@@ -58,18 +63,39 @@ class Bookings {
     await FirebaseFirestore.instance
         .runTransaction((tx) async => tx.set(ref, row))
         .timeout(_timeout);
+    return ref.id;
   }
 
+  /// The customer rates the rider once, after the trip is completed.
+  static Future<void> rate(String id, int stars, String comment) async {
+    if (isOnline) {
+      await _col
+          .doc(id)
+          .update({'rating': stars, 'rating_comment': comment.trim()})
+          .timeout(_timeout);
+      return;
+    }
+    await _write(_local, [
+      for (final b in await _read(_local))
+        b.id == id
+            ? b.copyWith(rating: stars, ratingComment: comment.trim())
+            : b,
+    ]);
+  }
+
+  /// Drivers only see waiting bookings while they are online.
   static Future<({List<Booking> items, bool offline})> list(
-    Session session,
-  ) async {
+    Session session, {
+    bool driverOnline = true,
+  }) async {
     if (!isOnline) {
       final items = (await _read(_local))
           .where(
             (b) => switch (session.role) {
               Role.customer => b.customerId == session.id,
               Role.driver =>
-                b.status == BookingStatus.pending || b.driverId == session.id,
+                (b.status == BookingStatus.pending && driverOnline) ||
+                    b.driverId == session.id,
               Role.admin => true,
             },
           )
@@ -80,7 +106,8 @@ class Bookings {
       final queries = switch (session.role) {
         Role.customer => [_col.where('customer_id', isEqualTo: session.id)],
         Role.driver => [
-          _col.where('status', isEqualTo: 'pending').limit(100),
+          if (driverOnline)
+            _col.where('status', isEqualTo: 'pending').limit(100),
           _col.where('driver_id', isEqualTo: session.id),
         ],
         Role.admin => [_col.orderBy('created_at', descending: true).limit(100)],

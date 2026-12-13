@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../services/auth.dart';
+import '../services/push.dart';
 import '../services/tracking.dart';
 import 'customer_screen.dart';
 import 'splash_screen.dart';
@@ -26,7 +29,9 @@ class _AuthGateState extends State<AuthGate> {
       Auth.current(),
       Future<void>.delayed(widget.minSplash),
     ]);
-    return results[0] as Session?;
+    final session = results[0] as Session?;
+    if (session != null) unawaited(Push.join(session));
+    return session;
   }
 
   @override
@@ -56,6 +61,7 @@ void restart(BuildContext context) => Navigator.pushAndRemoveUntil(
 
 Future<void> signOut(BuildContext context) async {
   await DriverTracker.stop();
+  await Push.leave(isOnline ? firebaseAuth.currentUser?.uid : null);
   await Auth.logout();
   if (context.mounted) restart(context);
 }

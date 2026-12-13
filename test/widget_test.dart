@@ -158,6 +158,42 @@ void main() {
     );
   });
 
+  test('rating and online status', () async {
+    SharedPreferences.setMockInitialValues({});
+    const ana = Session(Role.customer, 'Ana', 'ana');
+    const driver = Session(Role.driver, 'D', 'driver');
+    await Bookings.create(
+      Booking(
+        id: '1',
+        customerId: ana.id,
+        customerName: ana.name,
+        customerMobile: '09000000000',
+        service: Service.sakay,
+        pickup: 'A',
+        pickupLat: 10,
+        pickupLng: 124.8,
+        dropoff: 'B',
+        dropoffLat: 10.1,
+        dropoffLng: 124.9,
+        details: '',
+        km: 5,
+        fare: 70,
+        payment: Payment.cash,
+        createdAt: DateTime(2026),
+      ),
+    );
+    expect((await Bookings.list(driver, driverOnline: false)).items, isEmpty);
+    expect((await Bookings.list(driver)).items, hasLength(1));
+    await Bookings.accept('1', driver);
+    await Bookings.complete('1');
+    await Bookings.rate('1', 4, 'Safe ride');
+    final done = (await Bookings.list(ana)).items.single;
+    expect(done.rating, 4);
+    expect(done.ratingComment, 'Safe ride');
+    expect(done.paymentStatus, 'unpaid');
+    expect(done.isPaid, isFalse);
+  });
+
   testWidgets('opens on the loading page, then the sign-in page', (
     tester,
   ) async {

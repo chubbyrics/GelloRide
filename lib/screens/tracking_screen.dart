@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/booking.dart';
 import '../core/meter.dart';
@@ -110,6 +111,27 @@ class _TrackingScreenState extends State<TrackingScreen> {
     _refreshEta();
   }
 
+  Future<void> _emergency() async {
+    final call = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Call 911?'),
+        content: const Text('Use this only in an emergency.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Call 911'),
+          ),
+        ],
+      ),
+    );
+    if (call == true) await launchUrl(Uri.parse('tel:911'));
+  }
+
   void _recenter() {
     _fit = [if (_driver != null) _driver!, _pickup];
     _fitToken++;
@@ -191,6 +213,16 @@ class _TrackingScreenState extends State<TrackingScreen> {
                           icon: const Icon(Icons.arrow_back),
                         ),
                         const Spacer(),
+                        IconButton.filled(
+                          style: IconButton.styleFrom(
+                            backgroundColor: Brand.accent,
+                            foregroundColor: Colors.white,
+                          ),
+                          tooltip: 'Emergency (911)',
+                          onPressed: _emergency,
+                          icon: const Icon(Icons.sos),
+                        ),
+                        const SizedBox(width: 8),
                         IconButton.filled(
                           style: IconButton.styleFrom(
                             backgroundColor: Colors.white,

@@ -34,6 +34,7 @@ jobs:
           test -f ~/.android/debug.keystore || keytool -genkeypair -keystore ~/.android/debug.keystore \
             -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
             -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+      - run: node --test functions/test.js
       - run: ./tool/setup_platforms.sh
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos

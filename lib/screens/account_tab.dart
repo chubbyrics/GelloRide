@@ -5,6 +5,7 @@ import '../core/theme.dart';
 import '../services/auth.dart';
 import 'auth_gate.dart';
 import 'meter_screen.dart';
+import '../services/payments.dart';
 import 'payments.dart';
 
 class AccountTab extends StatelessWidget {
@@ -44,7 +45,7 @@ class AccountTab extends StatelessWidget {
         ),
       ),
       if (session.role == Role.customer)
-        for (final p in Payment.values)
+        for (final p in Payments.methods)
           Card(
             child: ListTile(
               leading: Icon(paymentIcons[p], color: Brand.blue),
