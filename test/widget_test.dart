@@ -218,12 +218,15 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     expect(find.text('Ride across Southern Leyte'), findsOneWidget);
     await tester.tap(find.text('Next'));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.text('Pabili and Padala'), findsOneWidget);
     await tester.tap(find.text('Next'));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.text('Track and pay your way'), findsOneWidget);
     await tester.tap(find.text('Get started'));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.text('Continue with email'), findsOneWidget);
   });
