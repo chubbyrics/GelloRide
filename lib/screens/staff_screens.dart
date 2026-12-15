@@ -1,10 +1,9 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
 import '../core/config.dart';
 import '../core/fare.dart';
 import '../core/theme.dart';
+import '../services/api.dart';
 import '../services/auth.dart';
 import '../services/driver_status.dart';
 import 'account_tab.dart';
@@ -74,6 +73,7 @@ class AdminScreen extends StatelessWidget {
     title: 'Admin',
     tabs: [
       (Icons.receipt_long, 'Bookings', BookingList(session: session)),
+      (Icons.badge, 'Drivers', const _StaffTab()),
       (
         Icons.payments,
         'Rates',
@@ -108,29 +108,50 @@ class _OnlineSwitch extends StatelessWidget {
   final Session session;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
-    valueListenable: DriverStatus.online,
-    builder: (context, online, child) => SwitchListTile(
-      tileColor: online ? Brand.ice : null,
-      title: Text(online ? 'You are online' : 'You are offline'),
-      subtitle: Text(
-        online
-            ? 'New bookings will appear and alert you.'
-            : 'Go online to see and accept bookings.',
-      ),
-      value: online,
-      onChanged: (v) async {
-        try {
-          await DriverStatus.set(session, v);
-        } catch (_) {
-          if (context.mounted) toast(context, 'Could not change status.');
-        }
-      },
-    ),
+  Widget build(BuildContext context) => ValueListenableBuilder<String>(
+    valueListenable: DriverStatus.approval,
+    builder: (context, approval, child) {
+      if (approval != 'approved') {
+        return ListTile(
+          tileColor: Brand.peach,
+          leading: const Icon(Icons.hourglass_top),
+          title: Text(
+            approval == 'suspended'
+                ? 'Your account is suspended'
+                : 'Waiting for approval',
+          ),
+          subtitle: const Text(
+            'An admin must approve your driver account before you can take bookings.',
+          ),
+        );
+      }
+      return ValueListenableBuilder<bool>(
+        valueListenable: DriverStatus.online,
+        builder: (context, online, child) => SwitchListTile(
+          tileColor: online ? Brand.ice : null,
+          title: Text(online ? 'You are online' : 'You are offline'),
+          subtitle: Text(
+            online
+                ? 'New bookings will appear here.'
+                : 'Go online to see and accept bookings.',
+          ),
+          value: online,
+          onChanged: (v) async {
+            try {
+              await DriverStatus.set(session, v);
+            } on ApiError catch (e) {
+              if (context.mounted) toast(context, e.message);
+            } catch (_) {
+              if (context.mounted) toast(context, 'Could not change status.');
+            }
+          },
+        ),
+      );
+    },
   );
 }
 
-/// Admin: see drivers and give or remove the driver role by email.
+/// Admin: approve or suspend drivers.
 class _StaffTab extends StatefulWidget {
   const _StaffTab();
 
@@ -139,9 +160,8 @@ class _StaffTab extends StatefulWidget {
 }
 
 class _StaffTabState extends State<_StaffTab> {
-  final _email = TextEditingController();
   List<Map<String, dynamic>>? _drivers;
-  bool _busy = false;
+  String? _busyId;
 
   @override
   void initState() {
@@ -149,21 +169,17 @@ class _StaffTabState extends State<_StaffTab> {
     _load();
   }
 
-  @override
-  void dispose() {
-    _email.dispose();
-    super.dispose();
-  }
-
   Future<void> _load() async {
     if (!isOnline) return setState(() => _drivers = []);
     try {
-      final snap = await FirebaseFirestore.instance
-          .collection('users')
-          .where('role', isEqualTo: 'driver')
-          .get();
-      if (mounted)
-        setState(() => _drivers = [for (final d in snap.docs) d.data()]);
+      final list = await Api.call('GET', '/admin/drivers') as List;
+      if (mounted) {
+        setState(
+          () => _drivers = [
+            for (final d in list) Map<String, dynamic>.from(d as Map),
+          ],
+        );
+      }
     } catch (_) {
       if (mounted) {
         setState(() => _drivers = []);
@@ -172,29 +188,16 @@ class _StaffTabState extends State<_StaffTab> {
     }
   }
 
-  Future<void> _set(String role) async {
-    if (_email.text.trim().isEmpty) return;
-    setState(() => _busy = true);
+  Future<void> _change(String id, String action) async {
+    setState(() => _busyId = id);
     try {
-      final res = await FirebaseFunctions.instanceFor(region: functionsRegion)
-          .httpsCallable('setUserRole')
-          .call<Object?>({'email': _email.text.trim(), 'role': role});
-      final name = (res.data as Map)['name'];
-      if (mounted) {
-        toast(
-          context,
-          role == 'driver'
-              ? '$name is now a driver.'
-              : '$name is a customer again.',
-        );
-        _email.clear();
-      }
-    } on FirebaseFunctionsException catch (e) {
-      if (mounted) toast(context, e.message ?? 'That did not work.');
+      await Api.call('POST', '/admin/drivers/$id/$action');
+    } on ApiError catch (e) {
+      if (mounted) toast(context, e.message);
     } catch (_) {
       if (mounted) toast(context, 'Could not reach the server.');
     }
-    if (mounted) setState(() => _busy = false);
+    if (mounted) setState(() => _busyId = null);
     await _load();
   }
 
@@ -204,53 +207,63 @@ class _StaffTabState extends State<_StaffTab> {
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(32),
-          child: Text('Managing drivers needs the online database.'),
+          child: Text('Managing drivers needs the server to be connected.'),
         ),
       );
     }
     final drivers = _drivers;
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const Text(
-          'The person must sign up in the app first. Then enter their email.',
-          style: TextStyle(color: Brand.muted),
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _email,
-          keyboardType: TextInputType.emailAddress,
-          decoration: const InputDecoration(labelText: 'Their email'),
-        ),
-        const SizedBox(height: 8),
-        FilledButton(
-          onPressed: _busy ? null : () => _set('driver'),
-          child: const Text('Make driver'),
-        ),
-        const SizedBox(height: 8),
-        OutlinedButton(
-          onPressed: _busy ? null : () => _set('customer'),
-          child: const Text('Remove driver'),
-        ),
-        const SizedBox(height: 16),
-        if (drivers == null) const Center(child: CircularProgressIndicator()),
-        if (drivers != null && drivers.isEmpty) const Text('No drivers yet.'),
-        for (final d in drivers ?? const <Map<String, dynamic>>[])
-          Card(
-            child: ListTile(
-              leading: Icon(
-                Icons.two_wheeler,
-                color: d['online'] == true ? Brand.blue : Brand.muted,
-              ),
-              title: Text(
-                '${d['full_name'] ?? ''}'.isEmpty
-                    ? 'Driver'
-                    : '${d['full_name']}',
-              ),
-              subtitle: Text(d['online'] == true ? 'Online' : 'Offline'),
-            ),
+    if (drivers == null)
+      return const Center(child: CircularProgressIndicator());
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text(
+            'Drivers sign up in the app, then wait here for your approval.',
+            style: TextStyle(color: Brand.muted),
           ),
-      ],
+          const SizedBox(height: 8),
+          if (drivers.isEmpty) const Text('No drivers yet.'),
+          for (final d in drivers)
+            Card(
+              child: ListTile(
+                leading: Icon(
+                  Icons.two_wheeler,
+                  color: d['online'] == true ? Brand.blue : Brand.muted,
+                ),
+                title: Text('${d['full_name'] ?? 'Driver'}'),
+                subtitle: Text(
+                  [
+                    '${d['email'] ?? ''}',
+                    if ('${d['phone'] ?? ''}'.isNotEmpty) '${d['phone']}',
+                    if ('${d['plate'] ?? ''}'.isNotEmpty) '${d['plate']}',
+                    switch (d['status']) {
+                      'approved' => d['online'] == true ? 'Online' : 'Offline',
+                      'suspended' => 'Suspended',
+                      _ => 'Waiting for approval',
+                    },
+                  ].join(' • '),
+                ),
+                trailing: _busyId == d['id']
+                    ? const SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : d['status'] == 'approved'
+                    ? TextButton(
+                        onPressed: () => _change('${d['id']}', 'suspend'),
+                        child: const Text('Suspend'),
+                      )
+                    : FilledButton(
+                        onPressed: () => _change('${d['id']}', 'approve'),
+                        child: const Text('Approve'),
+                      ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

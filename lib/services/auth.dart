@@ -1,21 +1,15 @@
-// With Firebase values in config.dart, accounts are online.
-// Without them, DEMO MODE: accounts live on this phone only.
+// With apiUrl in config.dart, accounts are on the GelloRide server (PostgreSQL).
+// Without it, DEMO MODE: accounts live on this phone only.
 import 'dart:convert';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:crypto/crypto.dart';
-import 'package:firebase_auth/firebase_auth.dart' as fb;
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/config.dart';
+import 'api.dart';
 
-const bool isOnline =
-    firebaseApiKey != '' &&
-    firebaseAppId != '' &&
-    firebaseMessagingSenderId != '' &&
-    firebaseProjectId != '';
-
-fb.FirebaseAuth get firebaseAuth => fb.FirebaseAuth.instance;
+const bool isOnline = apiUrl != '';
 
 enum Role {
   customer('Passenger / Customer'),
@@ -26,7 +20,7 @@ enum Role {
   final String label;
 }
 
-/// Demo mode only. Online staff accounts are set up in the Firebase console.
+/// Demo mode only. Online staff accounts live on the server.
 const demoStaff = {
   Role.driver: (user: 'driver', password: 'driver123', name: 'Demo Driver'),
   Role.admin: (user: 'admin', password: 'admin123', name: 'Demo Admin'),
@@ -46,76 +40,43 @@ class AuthError implements Exception {
 
 class Auth {
   static const _session = 'session';
-  static const _timeout = Duration(seconds: 10);
-
-  /// Online user the screens currently reflect.
-  static String? shownUserId;
-
-  /// True while our own login or sign-up is running.
-  static bool busy = false;
+  static const _profile = 'profile';
 
   static String _key(String email) => 'customer:$email';
 
   static String _hash(String email, String password) =>
       sha256.convert(utf8.encode('$email:$password')).toString();
 
-  static String _friendly(fb.FirebaseAuthException e) => switch (e.code) {
-    'invalid-credential' ||
-    'wrong-password' ||
-    'user-not-found' ||
-    'invalid-email' => 'Wrong email or password.',
-    'email-already-in-use' => 'That email already has an account.',
-    'weak-password' => 'Choose a longer password.',
-    'network-request-failed' => 'No internet connection.',
-    'too-many-requests' => 'Too many tries. Please wait and try again.',
-    'user-disabled' => 'This account is disabled.',
-    'web-context-canceled' || 'canceled' => 'Sign-in was cancelled.',
-    _ => 'Sign-in failed (${e.code}).',
-  };
+  static Session _sessionFrom(Map<String, dynamic> u) => Session(
+    Role.values.byName(u['role'] as String),
+    (u['name'] as String?) ?? '',
+    u['id'] as String,
+  );
 
   static Future<Session?> current() async {
     final prefs = await SharedPreferences.getInstance();
     if (isOnline) {
-      final user = firebaseAuth.currentUser;
-      shownUserId = user?.uid;
-      if (user == null) return null;
-      return _profile(user);
+      if (await Api.token() == null) return null;
+      try {
+        final me = await Api.call('GET', '/me') as Map<String, dynamic>;
+        final s = _sessionFrom(me);
+        await prefs.setStringList(_profile, [s.role.name, s.name, s.id]);
+        return s;
+      } on ApiError catch (e) {
+        if (e.status == 401) {
+          await Api.setToken(null);
+          await prefs.remove(_profile);
+          return null;
+        }
+        // No connection: use the last saved copy.
+        final saved = prefs.getStringList(_profile);
+        if (saved == null || saved.length < 3) return null;
+        return Session(Role.values.byName(saved[0]), saved[1], saved[2]);
+      }
     }
     final saved = prefs.getStringList(_session);
     if (saved == null || saved.length < 3) return null;
     return Session(Role.values.byName(saved[0]), saved[1], saved[2]);
-  }
-
-  /// Reads the role from Firestore (creating a customer profile the first
-  /// time), or the last saved copy when offline.
-  static Future<Session> _profile(fb.User user) async {
-    final prefs = await SharedPreferences.getInstance();
-    final fallbackName =
-        user.displayName ?? user.email?.split('@').first ?? 'Customer';
-    try {
-      final ref = FirebaseFirestore.instance.collection('users').doc(user.uid);
-      var snap = await ref.get().timeout(_timeout);
-      if (!snap.exists) {
-        await ref
-            .set({'role': 'customer', 'full_name': user.displayName ?? ''})
-            .timeout(_timeout);
-        snap = await ref.get().timeout(_timeout);
-      }
-      final data = snap.data()!;
-      await prefs.setStringList('profile:${user.uid}', [
-        data['role'] as String,
-        (data['full_name'] as String?) ?? '',
-      ]);
-    } catch (_) {
-      // Fall through to the saved copy.
-    }
-    final saved = prefs.getStringList('profile:${user.uid}');
-    if (saved == null) return Session(Role.customer, fallbackName, user.uid);
-    return Session(
-      Role.values.byName(saved[0]),
-      saved[1].isEmpty ? fallbackName : saved[1],
-      user.uid,
-    );
   }
 
   static Future<Session> _open(Role role, String name, String id) async {
@@ -124,9 +85,28 @@ class Auth {
     return Session(role, name, id);
   }
 
+  /// Calls a sign-in route and keeps the token it returns.
+  static Future<void> _online(String path, Map<String, Object?> body) async {
+    try {
+      final reply = await Api.call('POST', path, body: body) as Map;
+      await Api.setToken(reply['token'] as String);
+      final s = _sessionFrom(Map<String, dynamic>.from(reply['user'] as Map));
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_profile, [s.role.name, s.name, s.id]);
+    } on ApiError catch (e) {
+      throw AuthError(e.message);
+    }
+  }
+
   static Future<void> login(Role role, String user, String password) async {
     final id = user.trim().toLowerCase();
-    if (isOnline) return _onlineLogin(role, id, password);
+    if (isOnline) {
+      return _online('/auth/login', {
+        'email': id,
+        'password': password,
+        'app': role.name,
+      });
+    }
     if (role != Role.customer) {
       final staff = demoStaff[role]!;
       if (id != staff.user || password != staff.password) {
@@ -143,55 +123,29 @@ class Auth {
     await _open(role, account[0], id);
   }
 
-  static Future<void> _onlineLogin(
-    Role role,
-    String email,
-    String password,
-  ) async {
-    busy = true;
-    try {
-      final cred = await firebaseAuth.signInWithEmailAndPassword(
-        email: email,
-        password: password,
-      );
-      final session = await _profile(cred.user!);
-      if (session.role != role) {
-        await firebaseAuth.signOut();
-        throw AuthError('This is not a ${role.label} account.');
-      }
-      shownUserId = session.id;
-    } on fb.FirebaseAuthException catch (e) {
-      throw AuthError(_friendly(e));
-    } finally {
-      busy = false;
-    }
-  }
-
-  /// Creates a customer account. Always returns false: no email step.
+  /// Creates an account. Customers can use it straight away; drivers must
+  /// be approved by an admin first. Always returns false: no email step.
   static Future<bool> register(
     String name,
     String email,
-    String password,
-  ) async {
+    String password, {
+    Role role = Role.customer,
+    String phone = '',
+    String plate = '',
+  }) async {
     final id = email.trim().toLowerCase();
     if (isOnline) {
-      busy = true;
-      try {
-        final cred = await firebaseAuth.createUserWithEmailAndPassword(
-          email: id,
-          password: password,
-        );
-        await cred.user!.updateDisplayName(name.trim());
-        await FirebaseFirestore.instance
-            .collection('users')
-            .doc(cred.user!.uid)
-            .set({'role': 'customer', 'full_name': name.trim()});
-        shownUserId = cred.user!.uid;
-      } on fb.FirebaseAuthException catch (e) {
-        throw AuthError(_friendly(e));
-      } finally {
-        busy = false;
-      }
+      await _online(
+        role == Role.driver ? '/auth/register-driver' : '/auth/register',
+        {
+          'name': name.trim(),
+          'email': id,
+          'password': password,
+          if (role == Role.driver) 'phone': phone.trim(),
+          if (role == Role.driver && plate.trim().isNotEmpty)
+            'plate': plate.trim(),
+        },
+      );
       return false;
     }
     final prefs = await SharedPreferences.getInstance();
@@ -203,27 +157,47 @@ class Auth {
     return false;
   }
 
-  /// The app restarts itself when sign-in finishes (see main.dart).
+  /// Signs in with a Google account. The server checks the Google token.
   static Future<void> google() async {
     if (!isOnline) {
       throw const AuthError(
-        'Google sign-in needs the online database to be set up first.',
+        'Google sign-in needs the server to be connected first.',
       );
     }
-    try {
-      await firebaseAuth.signInWithProvider(fb.GoogleAuthProvider());
-    } on fb.FirebaseAuthException catch (e) {
-      throw AuthError(_friendly(e));
+    if (googleServerClientId.isEmpty) {
+      throw const AuthError('Google sign-in is not set up yet.');
     }
+    final google = GoogleSignIn(
+      scopes: const ['email'],
+      serverClientId: googleServerClientId,
+    );
+    final String? idToken;
+    try {
+      await google.signOut(); // always lets the person pick an account
+      final account = await google.signIn();
+      if (account == null) throw const AuthError('Sign-in was cancelled.');
+      idToken = (await account.authentication).idToken;
+    } on AuthError {
+      rethrow;
+    } catch (_) {
+      throw const AuthError('Google sign-in failed. Please try again.');
+    }
+    if (idToken == null) {
+      throw const AuthError('Google did not give a sign-in token.');
+    }
+    await _online('/auth/google', {'idToken': idToken});
   }
 
   static Future<void> logout() async {
+    final prefs = await SharedPreferences.getInstance();
     if (isOnline) {
-      shownUserId = null;
-      await firebaseAuth.signOut();
+      await Api.setToken(null);
+      await prefs.remove(_profile);
+      try {
+        await GoogleSignIn().signOut();
+      } catch (_) {}
       return;
     }
-    final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_session);
   }
 }

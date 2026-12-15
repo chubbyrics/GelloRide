@@ -47,8 +47,12 @@ export class AdminService {
   /** Bookings, newest first. `flag=refund` lists cancelled trips that were already paid online. */
   async bookings(flag?: string) {
     const where =
-      flag === 'refund' ? "WHERE status = 'cancelled' AND payment_status = 'paid'" : flag === 'review' ? "WHERE payment_status = 'review'" : '';
-    return (await this.db.query(`SELECT * FROM bookings ${where} ORDER BY created_at DESC LIMIT 200`)).rows;
+      flag === 'refund' ? "WHERE b.status = 'cancelled' AND b.payment_status = 'paid'" : flag === 'review' ? "WHERE b.payment_status = 'review'" : '';
+    return (
+      await this.db.query(
+        `SELECT b.*, u.full_name AS customer_name FROM bookings b JOIN users u ON u.id = b.customer_id ${where} ORDER BY b.created_at DESC LIMIT 200`,
+      )
+    ).rows;
   }
 
   async markRefunded(id: string) {

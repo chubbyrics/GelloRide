@@ -1,10 +1,7 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import '../core/config.dart';
 import '../services/auth.dart';
-import '../services/push.dart';
 import '../services/tracking.dart';
 import 'customer_screen.dart';
 import 'intro_screen.dart';
@@ -39,7 +36,6 @@ class _AuthGateState extends State<AuthGate> {
         results[1] == false || (introEveryLaunch && !_introShownThisLaunch);
     _showIntro = session == null && unseen;
     if (_showIntro) _introShownThisLaunch = true;
-    if (session != null) unawaited(Push.join(session));
     return session;
   }
 
@@ -74,7 +70,6 @@ void restart(BuildContext context) => Navigator.pushAndRemoveUntil(
 
 Future<void> signOut(BuildContext context) async {
   await DriverTracker.stop();
-  await Push.leave(isOnline ? firebaseAuth.currentUser?.uid : null);
   await Auth.logout();
   if (context.mounted) restart(context);
 }

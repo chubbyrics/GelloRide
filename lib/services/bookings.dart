@@ -1,20 +1,15 @@
-import 'dart:async';
 import 'dart:convert';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/booking.dart';
+import 'api.dart';
 import 'auth.dart';
 
-/// Bookings live in Firestore (which also keeps a copy for viewing offline).
+/// Bookings live on the GelloRide server (PostgreSQL).
 /// In demo mode they only exist on this phone.
 class Bookings {
   static const _local = 'bookings';
-  static const _timeout = Duration(seconds: 12);
-
-  static CollectionReference<Map<String, dynamic>> get _col =>
-      FirebaseFirestore.instance.collection('bookings');
 
   static Future<List<Booking>> _read(String key) async {
     final prefs = await SharedPreferences.getInstance();
@@ -31,48 +26,45 @@ class Bookings {
     ]);
   }
 
-  static Booking _fromDoc(QueryDocumentSnapshot<Map<String, dynamic>> d) {
-    final j = d.data();
-    final stamp = j['created_at'];
-    final created = stamp is Timestamp ? stamp.toDate() : DateTime.now();
-    return Booking.fromJson({
-      ...j,
-      'id': d.id,
-      'created_at': created.toUtc().toIso8601String(),
-    });
-  }
-
-  /// Online bookings are written with a transaction, so they fail cleanly
-  /// when there is no internet instead of being sent later by surprise.
+  /// Sends the booking to the server, which works out the fare itself.
   /// Returns the new booking's id.
   static Future<String> create(Booking booking) async {
     if (!isOnline) {
       await _write(_local, [booking, ...await _read(_local)]);
       return booking.id;
     }
-    final row = booking.toJson()
-      ..remove('id')
-      ..remove('payment_status')
-      ..remove('rating')
-      ..remove('rating_comment')
-      ..['customer_id'] = firebaseAuth.currentUser!.uid
-      ..['status'] = 'pending'
-      ..['driver_id'] = null
-      ..['created_at'] = FieldValue.serverTimestamp();
-    final ref = _col.doc();
-    await FirebaseFirestore.instance
-        .runTransaction((tx) async => tx.set(ref, row))
-        .timeout(_timeout);
-    return ref.id;
+    final row = await Api.call(
+      'POST',
+      '/bookings',
+      body: {
+        'service': booking.service.name,
+        'km': booking.km,
+        'pickup': {
+          'label': booking.pickup,
+          'lat': booking.pickupLat,
+          'lng': booking.pickupLng,
+        },
+        'drop': {
+          'label': booking.dropoff,
+          'lat': booking.dropoffLat,
+          'lng': booking.dropoffLng,
+        },
+        'note': booking.details,
+        'paymentMethod': booking.payment.name,
+        'customerMobile': booking.customerMobile,
+      },
+    ) as Map;
+    return row['id'] as String;
   }
 
   /// The customer rates the rider once, after the trip is completed.
   static Future<void> rate(String id, int stars, String comment) async {
     if (isOnline) {
-      await _col
-          .doc(id)
-          .update({'rating': stars, 'rating_comment': comment.trim()})
-          .timeout(_timeout);
+      await Api.call(
+        'POST',
+        '/bookings/$id/rate',
+        body: {'rating': stars, 'comment': comment.trim()},
+      );
       return;
     }
     await _write(_local, [
@@ -103,30 +95,21 @@ class Bookings {
       return (items: items, offline: false);
     }
     try {
-      final queries = switch (session.role) {
-        Role.customer => [_col.where('customer_id', isEqualTo: session.id)],
-        Role.driver => [
-          if (driverOnline)
-            _col.where('status', isEqualTo: 'pending').limit(100),
-          _col.where('driver_id', isEqualTo: session.id),
-        ],
-        Role.admin => [_col.orderBy('created_at', descending: true).limit(100)],
-      };
-      final snaps = await Future.wait([for (final q in queries) q.get()])
-          .timeout(_timeout);
+      final own = await Api.call('GET', '/bookings') as List;
+      final open = session.role == Role.driver && driverOnline
+          ? await Api.call('GET', '/bookings/open') as List
+          : const [];
       final byId = <String, Booking>{
-        for (final s in snaps)
-          for (final d in s.docs) d.id: _fromDoc(d),
+        for (final j in [...own, ...open])
+          (j as Map)['id'] as String: Booking.fromApi(
+            Map<String, dynamic>.from(j),
+          ),
       };
       final items = byId.values.toList()
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      return (items: items, offline: snaps.any((s) => s.metadata.isFromCache));
-    } on TimeoutException {
-      return (items: <Booking>[], offline: true);
-    } on FirebaseException catch (e) {
-      if (e.code == 'unavailable' || e.code == 'deadline-exceeded') {
-        return (items: <Booking>[], offline: true);
-      }
+      return (items: items, offline: false);
+    } on ApiError catch (e) {
+      if (e.offline) return (items: <Booking>[], offline: true);
       rethrow;
     }
   }
@@ -138,20 +121,17 @@ class Bookings {
     String? driverId,
   }) async {
     if (isOnline) {
-      final ref = _col.doc(id);
-      await FirebaseFirestore.instance
-          .runTransaction((tx) async {
-            final snap = await tx.get(ref);
-            final current = snap.data()?['status'];
-            if (!snap.exists || !from.any((s) => s.name == current)) {
-              throw StateError('Booking is no longer available');
-            }
-            tx.update(ref, {
-              'status': status.name,
-              if (driverId != null) 'driver_id': driverId,
-            });
-          })
-          .timeout(_timeout);
+      if (status == BookingStatus.cancelled) {
+        await Api.call('POST', '/bookings/$id/cancel');
+      } else if (status == BookingStatus.accepted) {
+        await Api.call('POST', '/bookings/$id/accept');
+      } else {
+        await Api.call(
+          'POST',
+          '/bookings/$id/status',
+          body: {'status': status.name},
+        );
+      }
       return;
     }
     await _write(_local, [

@@ -1,12 +1,12 @@
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/booking.dart';
 import '../core/config.dart';
+import 'api.dart';
 import 'auth.dart';
 
 /// Online payments through PayMongo (GCash, Maya, card).
-/// The secret keys stay on the server; see functions/index.js.
+/// The secret keys stay on the server; see api/README.md.
 class Payments {
   static bool get usesPayMongo => payMongoEnabled && isOnline;
 
@@ -22,19 +22,19 @@ class Payments {
   /// Opens PayMongo's secure payment page. Returns an error message, or null.
   static Future<String?> pay(String bookingId, Payment method) async {
     try {
-      final result =
-          await FirebaseFunctions.instanceFor(region: functionsRegion)
-              .httpsCallable('createPayment')
-              .call<Object?>({'bookingId': bookingId, 'method': method.name})
-              .timeout(const Duration(seconds: 30));
-      final url = (result.data as Map)['url'] as String;
+      final result = await Api.call(
+        'POST',
+        '/payments/checkout',
+        body: {'bookingId': bookingId, 'method': method.name},
+        timeout: const Duration(seconds: 30),
+      ) as Map;
       final opened = await launchUrl(
-        Uri.parse(url),
+        Uri.parse(result['url'] as String),
         mode: LaunchMode.externalApplication,
       );
       return opened ? null : 'Could not open the payment page.';
-    } on FirebaseFunctionsException catch (e) {
-      return e.message ?? 'Could not start the payment.';
+    } on ApiError catch (e) {
+      return e.message;
     } catch (_) {
       return 'Could not start the payment. Check your internet.';
     }

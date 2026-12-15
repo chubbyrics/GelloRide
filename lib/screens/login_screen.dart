@@ -22,6 +22,8 @@ class _LoginScreenState extends State<LoginScreen> {
   final _name = TextEditingController();
   final _user = TextEditingController();
   final _password = TextEditingController();
+  final _phone = TextEditingController();
+  final _plate = TextEditingController();
   late bool _registering = widget.startRegistering;
   bool _hidden = true;
   bool _busy = false;
@@ -30,11 +32,17 @@ class _LoginScreenState extends State<LoginScreen> {
   bool get _isCustomer => widget.role == Role.customer;
   bool get _usesEmail => isOnline || _isCustomer;
 
+  /// Customers sign up here. Drivers can apply when the server is connected.
+  bool get _canRegister =>
+      _isCustomer || (isOnline && widget.role == Role.driver);
+
   @override
   void dispose() {
     _name.dispose();
     _user.dispose();
     _password.dispose();
+    _phone.dispose();
+    _plate.dispose();
     super.dispose();
   }
 
@@ -50,6 +58,9 @@ class _LoginScreenState extends State<LoginScreen> {
           _name.text,
           _user.text,
           _password.text,
+          role: widget.role,
+          phone: _phone.text,
+          plate: _plate.text,
         );
         if (!mounted) return;
         if (confirm) {
@@ -95,7 +106,9 @@ class _LoginScreenState extends State<LoginScreen> {
           children: [
             Text(
               _registering
-                  ? 'Create your account'
+                  ? (widget.role == Role.driver
+                        ? 'Apply as a driver'
+                        : 'Create your account')
                   : _isCustomer
                   ? 'Log in with email'
                   : '${widget.role.label} login',
@@ -132,11 +145,28 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
             const SizedBox(height: 12),
+            if (_registering && widget.role == Role.driver) ...[
+              TextFormField(
+                controller: _phone,
+                keyboardType: TextInputType.phone,
+                validator: _required,
+                decoration: const InputDecoration(labelText: 'Mobile number'),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _plate,
+                textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(
+                  labelText: 'Plate number (optional)',
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             TextFormField(
               controller: _password,
               obscureText: _hidden,
-              validator: (v) => _registering && (v?.length ?? 0) < 6
-                  ? 'At least 6 characters'
+              validator: (v) => _registering && (v?.length ?? 0) < 8
+                  ? 'At least 8 characters'
                   : _required(v),
               decoration: InputDecoration(
                 labelText: 'Password',
@@ -160,7 +190,7 @@ class _LoginScreenState extends State<LoginScreen> {
               onPressed: _busy ? null : _submit,
               child: Text(_registering ? 'Sign up' : 'Log in'),
             ),
-            if (_isCustomer)
+            if (_canRegister)
               TextButton(
                 onPressed: () => setState(() {
                   _registering = !_registering;
@@ -169,6 +199,8 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Text(
                   _registering
                       ? 'I already have an account'
+                      : widget.role == Role.driver
+                      ? 'New driver? Apply here'
                       : 'New here? Create an account',
                 ),
               ),

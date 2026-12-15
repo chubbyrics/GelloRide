@@ -1,24 +1,23 @@
 import 'package:flutter/foundation.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'api.dart';
 import 'auth.dart';
-import 'push.dart';
 
-/// Whether the driver is accepting bookings.
+/// Whether the driver is accepting bookings, and whether an admin approved them.
 class DriverStatus {
   static final online = ValueNotifier<bool>(false);
+
+  /// pending, approved or suspended. Demo mode is always approved.
+  static final approval = ValueNotifier<String>('approved');
 
   static Future<void> load(Session s) async {
     var value = false;
     if (isOnline) {
       try {
-        final snap = await FirebaseFirestore.instance
-            .collection('users')
-            .doc(s.id)
-            .get()
-            .timeout(const Duration(seconds: 10));
-        value = snap.data()?['online'] == true;
+        final j = await Api.call('GET', '/driver/me') as Map;
+        value = j['online'] == true;
+        approval.value = (j['status'] as String?) ?? 'pending';
       } catch (_) {
         value = online.value;
       }
@@ -27,21 +26,15 @@ class DriverStatus {
       value = prefs.getBool('online:${s.id}') ?? false;
     }
     online.value = value;
-    await Push.driverOnline(value);
   }
 
   static Future<void> set(Session s, bool value) async {
     if (isOnline) {
-      await FirebaseFirestore.instance
-          .collection('users')
-          .doc(s.id)
-          .update({'online': value})
-          .timeout(const Duration(seconds: 12));
+      await Api.call('PUT', '/driver/online', body: {'online': value});
     } else {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('online:${s.id}', value);
     }
     online.value = value;
-    await Push.driverOnline(value);
   }
 }

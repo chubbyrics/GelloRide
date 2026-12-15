@@ -8,6 +8,7 @@ import '../core/booking.dart';
 import '../core/config.dart';
 import '../core/message.dart';
 import '../core/theme.dart';
+import '../services/api.dart';
 import '../services/auth.dart';
 import '../services/bookings.dart';
 import '../services/driver_status.dart';
@@ -141,6 +142,8 @@ class _BookingListState extends State<BookingList> {
   Future<void> _run(Future<void> Function() action) async {
     try {
       await action();
+    } on ApiError catch (e) {
+      if (mounted) toast(context, e.message);
     } catch (_) {
       if (mounted) {
         toast(context, 'That did not work. Refresh and try again.');

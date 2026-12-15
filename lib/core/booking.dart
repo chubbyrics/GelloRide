@@ -20,6 +20,11 @@ enum BookingStatus {
   final String label;
 }
 
+/// The server also has "arrived" and "ongoing"; the app shows both as accepted.
+BookingStatus parseStatus(String s) => BookingStatus.values.byName(
+  s == 'arrived' || s == 'ongoing' ? 'accepted' : s,
+);
+
 class Booking {
   const Booking({
     required this.id,
@@ -98,6 +103,31 @@ class Booking {
     'rating': rating,
     'rating_comment': ratingComment,
   };
+
+  /// A booking as the GelloRide server sends it.
+  factory Booking.fromApi(Map<String, dynamic> j) => Booking(
+    id: j['id'] as String,
+    customerId: j['customer_id'] as String,
+    customerName: (j['customer_name'] as String?) ?? '',
+    customerMobile: (j['customer_mobile'] as String?) ?? '',
+    service: Service.values.byName(j['service'] as String),
+    pickup: j['pickup_label'] as String,
+    pickupLat: (j['pickup_lat'] as num).toDouble(),
+    pickupLng: (j['pickup_lng'] as num).toDouble(),
+    dropoff: j['drop_label'] as String,
+    dropoffLat: (j['drop_lat'] as num).toDouble(),
+    dropoffLng: (j['drop_lng'] as num).toDouble(),
+    details: (j['note'] as String?) ?? '',
+    km: (j['km'] as num).toDouble(),
+    fare: (j['fare'] as num).toInt(),
+    payment: Payment.values.byName(j['payment_method'] as String),
+    status: parseStatus(j['status'] as String),
+    driverId: j['driver_id'] as String?,
+    createdAt: DateTime.parse(j['created_at'] as String).toLocal(),
+    paymentStatus: (j['payment_status'] as String?) ?? 'unpaid',
+    rating: (j['rating'] as num?)?.toInt(),
+    ratingComment: (j['rating_comment'] as String?) ?? '',
+  );
 
   factory Booking.fromJson(Map<String, dynamic> j) => Booking(
     id: j['id'] as String,

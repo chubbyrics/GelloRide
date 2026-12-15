@@ -1,23 +1,22 @@
 // EDIT THIS FILE to set your contacts, prices and database.
 import 'fare.dart';
 
-/// From Firebase console > Project settings > Your apps > Android app.
-/// Leave empty for demo mode. These values are not secret.
-const firebaseApiKey = '';
-const firebaseAppId = '';
-const firebaseMessagingSenderId = '';
-const firebaseProjectId = '';
+/// Address of the GelloRide server (the api/ folder), for example
+/// 'https://gelloride-api.onrender.com' (no slash at the end).
+/// Leave empty for demo mode, where everything stays on this phone.
+const apiUrl = '';
+
+/// Google Cloud console > Credentials > the "Web application" OAuth client ID.
+/// Needed for "Continue with Google". Not secret.
+const googleServerClientId = '';
 
 /// Test builds show the 3 intro slides every time the app is opened.
 /// Set to false before launch so they only show the first time.
 var introEveryLaunch = true;
 
-/// Turn on after the PayMongo server part is deployed (see README).
+/// Turn on after PayMongo is set up on the server (see api/README.md).
 /// When false, GCash and Maya stay manual: the customer pays the rider.
 const payMongoEnabled = false;
-
-/// Region where the Cloud Functions run (see functions/index.js).
-const functionsRegion = 'asia-southeast1';
 
 /// Facebook Page username, e.g. 'gelloride' for m.me/gelloride.
 const messengerPage = '';

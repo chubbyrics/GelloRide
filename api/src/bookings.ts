@@ -31,10 +31,12 @@ const point = (p: any, name: string) => ({
 const DRIVER_STEPS: Record<string, string[]> = {
   arrived: ['accepted'],
   ongoing: ['accepted', 'arrived'],
-  completed: ['ongoing'],
+  completed: ['accepted', 'arrived', 'ongoing'],
 };
 
 const ACTIVE = ['accepted', 'arrived', 'ongoing'];
+const SELECT_JOIN =
+  'SELECT b.*, u.full_name AS customer_name FROM bookings b JOIN users u ON u.id = b.customer_id';
 
 @Injectable()
 export class BookingsService {
@@ -62,8 +64,8 @@ export class BookingsService {
     if (open.rows[0].n >= 3) throw new BadRequestException('You already have 3 open bookings.');
     const r = await this.db.query(
       `INSERT INTO bookings (customer_id, service, pickup_label, pickup_lat, pickup_lng,
-         drop_label, drop_lat, drop_lng, km, fare, note, payment_method)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+         drop_label, drop_lat, drop_lng, km, fare, note, payment_method, customer_mobile)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
       [
         user.id,
         b.service,
@@ -77,22 +79,27 @@ export class BookingsService {
         fare,
         text(b.note, 500, 'Note', false),
         method,
+        text(b.customerMobile, 30, 'Mobile', false),
       ],
     );
-    return r.rows[0];
+    return this.view(r.rows[0].id);
   }
 
   async list(user: AuthUser) {
-    const [col, limit] = user.role === 'customer' ? ['customer_id', 100] : user.role === 'driver' ? ['driver_id', 100] : [null, 200];
+    const [col, limit] = user.role === 'customer' ? ['b.customer_id', 100] : user.role === 'driver' ? ['b.driver_id', 100] : [null, 200];
     const r = col
-      ? await this.db.query(`SELECT * FROM bookings WHERE ${col} = $1 ORDER BY created_at DESC LIMIT ${limit}`, [user.id])
-      : await this.db.query(`SELECT * FROM bookings ORDER BY created_at DESC LIMIT ${limit}`);
+      ? await this.db.query(`${SELECT_JOIN} WHERE ${col} = $1 ORDER BY b.created_at DESC LIMIT ${limit}`, [user.id])
+      : await this.db.query(`${SELECT_JOIN} ORDER BY b.created_at DESC LIMIT ${limit}`);
     return r.rows;
+  }
+
+  private async view(id: string) {
+    return (await this.db.query(`${SELECT_JOIN} WHERE b.id = $1`, [id])).rows[0];
   }
 
   async get(user: AuthUser, id: string) {
     if (!UUID.test(id)) throw new NotFoundException();
-    const b = (await this.db.query('SELECT * FROM bookings WHERE id = $1', [id])).rows[0];
+    const b = await this.view(id);
     if (!b) throw new NotFoundException('Booking not found.');
     const mine = b.customer_id === user.id || b.driver_id === user.id;
     if (!mine && user.role !== 'admin') throw new NotFoundException('Booking not found.');
@@ -104,16 +111,17 @@ export class BookingsService {
     const d = (await this.db.query('SELECT status, online, lat, lng FROM drivers WHERE user_id = $1', [user.id])).rows[0];
     if (!d || d.status !== 'approved' || !d.online) return [];
     const r = await this.db.query(
-      `SELECT b.*,
+      `SELECT b.*, u.full_name AS customer_name,
          CASE WHEN $1::float8 IS NULL THEN NULL ELSE
            12742 * asin(sqrt(power(sin(radians(b.pickup_lat - $1::float8) / 2), 2)
              + cos(radians($1::float8)) * cos(radians(b.pickup_lat))
              * power(sin(radians(b.pickup_lng - $2::float8) / 2), 2))) END AS away_km
-       FROM bookings b WHERE b.status = 'pending'
+       FROM bookings b JOIN users u ON u.id = b.customer_id WHERE b.status = 'pending'
        ORDER BY away_km ASC NULLS LAST, b.created_at ASC LIMIT 50`,
       [d.lat, d.lng],
     );
-    return r.rows;
+    // The customer's number is shared only with the driver who accepts the job.
+    return r.rows.map((row: any) => ({ ...row, customer_mobile: null }));
   }
 
   async accept(user: AuthUser, id: string) {
@@ -128,11 +136,11 @@ export class BookingsService {
     if (busy.rows.length) throw new BadRequestException('Finish your current trip first.');
     // One statement: only the first driver to ask gets the job.
     const r = await this.db.query(
-      "UPDATE bookings SET status = 'accepted', driver_id = $1, updated_at = now() WHERE id = $2 AND status = 'pending' RETURNING *",
+      "UPDATE bookings SET status = 'accepted', driver_id = $1, updated_at = now() WHERE id = $2 AND status = 'pending' RETURNING id",
       [user.id, id],
     );
     if (!r.rows.length) throw new BadRequestException('This job was already taken or cancelled.');
-    return r.rows[0];
+    return this.view(r.rows[0].id);
   }
 
   async progress(user: AuthUser, id: string, to: unknown) {
@@ -142,11 +150,11 @@ export class BookingsService {
     const r = await this.db.query(
       `UPDATE bookings SET status = $1, updated_at = now(),
          payment_status = CASE WHEN $1 = 'completed' AND payment_method = 'cash' THEN 'paid' ELSE payment_status END
-       WHERE id = $2 AND driver_id = $3 AND status = ANY($4::text[]) RETURNING *`,
+       WHERE id = $2 AND driver_id = $3 AND status = ANY($4::text[]) RETURNING id`,
       [to, id, user.id, from],
     );
     if (!r.rows.length) throw new BadRequestException('That step is not allowed right now.');
-    return r.rows[0];
+    return this.view(r.rows[0].id);
   }
 
   async cancel(user: AuthUser, id: string) {
@@ -154,18 +162,18 @@ export class BookingsService {
     if (user.role === 'driver') {
       // A driver who backs out puts the job back for others.
       const r = await this.db.query(
-        "UPDATE bookings SET status = 'pending', driver_id = NULL, updated_at = now() WHERE id = $1 AND driver_id = $2 AND status IN ('accepted','arrived') RETURNING *",
+        "UPDATE bookings SET status = 'pending', driver_id = NULL, updated_at = now() WHERE id = $1 AND driver_id = $2 AND status IN ('accepted','arrived') RETURNING id",
         [id, user.id],
       );
       if (!r.rows.length) throw new BadRequestException('You cannot cancel this trip now.');
-      return r.rows[0];
+      return this.view(r.rows[0].id);
     }
     const r = await this.db.query(
-      "UPDATE bookings SET status = 'cancelled', updated_at = now() WHERE id = $1 AND customer_id = $2 AND status IN ('pending','accepted','arrived') RETURNING *",
+      "UPDATE bookings SET status = 'cancelled', updated_at = now() WHERE id = $1 AND customer_id = $2 AND status IN ('pending','accepted','arrived') RETURNING id",
       [id, user.id],
     );
     if (!r.rows.length) throw new BadRequestException('This booking can no longer be cancelled.');
-    return r.rows[0];
+    return this.view(r.rows[0].id);
   }
 
   async rate(user: AuthUser, id: string, b: any) {
@@ -173,11 +181,11 @@ export class BookingsService {
     const stars = num(b.rating, 'Rating', 1, 5);
     if (!Number.isInteger(stars)) throw new BadRequestException('Rating is invalid.');
     const r = await this.db.query(
-      "UPDATE bookings SET rating = $1, rating_comment = $2, updated_at = now() WHERE id = $3 AND customer_id = $4 AND status = 'completed' AND rating IS NULL RETURNING *",
+      "UPDATE bookings SET rating = $1, rating_comment = $2, updated_at = now() WHERE id = $3 AND customer_id = $4 AND status = 'completed' AND rating IS NULL RETURNING id",
       [stars, text(b.comment, 300, 'Comment', false), id, user.id],
     );
     if (!r.rows.length) throw new BadRequestException('You can rate a finished trip once.');
-    return r.rows[0];
+    return this.view(r.rows[0].id);
   }
 
   /** The customer sees the driver only while the trip is active. */

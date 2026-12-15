@@ -7,6 +7,7 @@ import '../core/booking.dart';
 import '../core/config.dart';
 import '../core/fare.dart';
 import '../core/theme.dart';
+import '../services/api.dart';
 import '../services/auth.dart';
 import '../services/bookings.dart';
 import '../services/payments.dart';
@@ -394,9 +395,13 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
         }
       }
       if (mounted) Navigator.pop(context, true);
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
+      if (e is ApiError && !e.offline) {
+        toast(context, e.message);
+        return;
+      }
       final text = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(

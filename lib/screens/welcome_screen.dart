@@ -19,6 +19,7 @@ class WelcomeScreen extends StatelessWidget {
   Future<void> _google(BuildContext context) async {
     try {
       await Auth.google();
+      if (context.mounted) restart(context);
     } on AuthError catch (e) {
       if (context.mounted) toast(context, e.message);
     }

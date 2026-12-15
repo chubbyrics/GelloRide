@@ -74,10 +74,12 @@ describe('GelloRide API on Postgres', () => {
   });
 
   it('creates a booking with the server fare, not a client fare', async () => {
-    const r = await call('POST', '/bookings', { service: 'pabili', km: 3, pickup, drop, fare: 1, note: 'Bread', paymentMethod: 'gcash' }, cust);
+    const r = await call('POST', '/bookings', { service: 'pabili', km: 3, pickup, drop, fare: 1, note: 'Bread', paymentMethod: 'gcash', customerMobile: '09171234567' }, cust);
     assert.equal(r.status, 201);
     assert.notEqual(r.json.fare, 1);
     assert.equal(r.json.fare, fareFor('pabili', r.json.km));
+    assert.equal(r.json.customer_name, 'Cust');
+    assert.equal(r.json.customer_mobile, '09171234567');
     bookingId = r.json.id;
     assert.equal((await call('POST', '/bookings', { service: 'bad', km: 3, pickup, drop }, cust)).status, 400);
   });
@@ -102,6 +104,8 @@ describe('GelloRide API on Postgres', () => {
     const open = (await call('GET', '/bookings/open', undefined, driver)).json;
     assert.equal(open.length, 1);
     assert.ok(open[0].away_km > 0);
+    assert.equal(open[0].customer_mobile, null, 'number is hidden until accepted');
+    assert.equal(open[0].customer_name, 'Cust');
     const d2 = (await call('POST', '/auth/register-driver', { email: 'd2@x.ph', name: 'D2', password: 'password1', phone: '0918' })).json;
     await call('POST', `/admin/drivers/${d2.user.id}/approve`, undefined, admin);
     await call('PUT', '/driver/online', { online: true }, d2.token);
@@ -125,7 +129,7 @@ describe('GelloRide API on Postgres', () => {
   });
 
   it('follows the trip steps in order', async () => {
-    assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'completed' }, driver)).status, 400);
+    assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'nonsense' }, driver)).status, 400);
     assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'arrived' }, driver)).status, 201);
     assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'ongoing' }, driver)).status, 201);
     assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'completed' }, driver)).status, 201);
