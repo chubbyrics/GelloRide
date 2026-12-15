@@ -5,8 +5,13 @@ import '../services/auth.dart';
 import 'auth_gate.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key, required this.role});
+  const LoginScreen({
+    super.key,
+    required this.role,
+    this.startRegistering = false,
+  });
   final Role role;
+  final bool startRegistering;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -17,7 +22,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _name = TextEditingController();
   final _user = TextEditingController();
   final _password = TextEditingController();
-  bool _registering = false;
+  late bool _registering = widget.startRegistering;
   bool _hidden = true;
   bool _busy = false;
   String? _message;

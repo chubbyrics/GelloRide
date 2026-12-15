@@ -8,6 +8,10 @@ const firebaseAppId = '';
 const firebaseMessagingSenderId = '';
 const firebaseProjectId = '';
 
+/// Test builds show the 3 intro slides every time the app is opened.
+/// Set to false before launch so they only show the first time.
+var introEveryLaunch = true;
+
 /// Turn on after the PayMongo server part is deployed (see README).
 /// When false, GCash and Maya stay manual: the customer pays the rider.
 const payMongoEnabled = false;

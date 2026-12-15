@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gelloride/core/config.dart';
 import 'package:gelloride/core/fare.dart';
 import 'package:gelloride/core/meter.dart';
 import 'package:gelloride/main.dart';
@@ -13,6 +14,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  setUpAll(() => introEveryLaunch = false);
   const rate = Rate(
     base: 40,
     includedKm: 2,
@@ -229,5 +231,16 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.text('Continue with email'), findsOneWidget);
+  });
+
+  testWidgets('create an account opens the sign-up form', (tester) async {
+    SharedPreferences.setMockInitialValues({'intro_seen': true});
+    tester.view.physicalSize = const Size(1080, 3000);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const GelloRideApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New here? Create an account'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign up'), findsWidgets);
   });
 }

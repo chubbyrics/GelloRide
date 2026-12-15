@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../core/config.dart';
 import '../services/auth.dart';
 import '../services/push.dart';
 import '../services/tracking.dart';
@@ -25,6 +26,7 @@ class AuthGate extends StatefulWidget {
 class _AuthGateState extends State<AuthGate> {
   late final Future<Session?> _session = _load();
   bool _showIntro = false;
+  static bool _introShownThisLaunch = false;
 
   Future<Session?> _load() async {
     final results = await Future.wait<Object?>([
@@ -33,7 +35,10 @@ class _AuthGateState extends State<AuthGate> {
       Future<void>.delayed(widget.minSplash),
     ]);
     final session = results[0] as Session?;
-    _showIntro = session == null && results[1] == false;
+    final unseen =
+        results[1] == false || (introEveryLaunch && !_introShownThisLaunch);
+    _showIntro = session == null && unseen;
+    if (_showIntro) _introShownThisLaunch = true;
     if (session != null) unawaited(Push.join(session));
     return session;
   }

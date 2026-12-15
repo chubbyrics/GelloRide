@@ -8,10 +8,13 @@ import 'login_screen.dart';
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key});
 
-  void _open(BuildContext context, Role role) => Navigator.push(
-    context,
-    MaterialPageRoute<void>(builder: (_) => LoginScreen(role: role)),
-  );
+  void _open(BuildContext context, Role role, {bool register = false}) =>
+      Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => LoginScreen(role: role, startRegistering: register),
+        ),
+      );
 
   Future<void> _google(BuildContext context) async {
     try {
@@ -81,6 +84,10 @@ class WelcomeScreen extends StatelessWidget {
               onPressed: () => _open(context, Role.customer),
               icon: const Icon(Icons.mail_outline),
               label: const Text('Continue with email'),
+            ),
+            TextButton(
+              onPressed: () => _open(context, Role.customer, register: true),
+              child: const Text('New here? Create an account'),
             ),
             const SizedBox(height: 16),
             Wrap(
