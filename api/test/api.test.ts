@@ -175,6 +175,7 @@ describe('GelloRide API on Postgres', () => {
     await call('POST', `/bookings/${b.id}/cancel`, undefined, cust);
     const due = (await call('GET', '/admin/bookings?flag=refund', undefined, admin)).json;
     assert.ok(due.some((x: any) => x.id === b.id));
+    assert.equal(due.find((x: any) => x.id === b.id).customer_name, 'Cust');
     assert.equal((await call('POST', `/admin/bookings/${b.id}/refunded`, undefined, admin)).status, 201);
     const stats = (await call('GET', '/admin/stats', undefined, admin)).json;
     assert.equal(stats.drivers, 2);

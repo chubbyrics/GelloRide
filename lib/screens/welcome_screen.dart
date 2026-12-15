@@ -98,10 +98,6 @@ class WelcomeScreen extends StatelessWidget {
                   onPressed: () => _open(context, Role.driver),
                   child: const Text('Driver login'),
                 ),
-                TextButton(
-                  onPressed: () => _open(context, Role.admin),
-                  child: const Text('Admin login'),
-                ),
               ],
             ),
           ],

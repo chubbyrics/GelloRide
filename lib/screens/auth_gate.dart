@@ -55,7 +55,7 @@ class _AuthGateState extends State<AuthGate> {
       return switch (session.role) {
         Role.customer => CustomerScreen(session: session),
         Role.driver => DriverScreen(session: session),
-        Role.admin => AdminScreen(session: session),
+        Role.admin => const AdminOnWebScreen(),
       };
     },
   );

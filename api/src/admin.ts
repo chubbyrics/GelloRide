@@ -50,7 +50,7 @@ export class AdminService {
       flag === 'refund' ? "WHERE b.status = 'cancelled' AND b.payment_status = 'paid'" : flag === 'review' ? "WHERE b.payment_status = 'review'" : '';
     return (
       await this.db.query(
-        `SELECT b.*, u.full_name AS customer_name FROM bookings b JOIN users u ON u.id = b.customer_id ${where} ORDER BY b.created_at DESC LIMIT 200`,
+        `SELECT b.*, u.full_name AS customer_name, dr.full_name AS driver_name FROM bookings b JOIN users u ON u.id = b.customer_id LEFT JOIN users dr ON dr.id = b.driver_id ${where} ORDER BY b.created_at DESC LIMIT 200`,
       )
     ).rows;
   }

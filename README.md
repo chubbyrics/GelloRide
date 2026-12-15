@@ -11,14 +11,21 @@ If it will not install over an older test build, uninstall that one first.
 
 ## Demo mode vs online
 With `apiUrl` empty in `lib/core/config.dart`, the app runs in **demo mode**: everything stays on one phone.
-Customer: sign up with any email. Driver: `driver` / `driver123`. Admin: `admin` / `admin123`.
+Customer: sign up with any email. Driver: `driver` / `driver123`. Admin is on the website only (see below), which needs the server.
 
 ## Go online (PostgreSQL server)
 The server lives in `api/` (NestJS + PostgreSQL). See `api/README.md` to run and deploy it.
 1. Deploy the server and open `https://YOUR-SERVER/health`. It should say `{"ok":true}`.
 2. Put that address in `apiUrl` in `lib/core/config.dart` (no slash at the end), push, install the new build.
 3. The first admin is created from `ADMIN_EMAIL` and `ADMIN_PASSWORD` on the server.
-4. Drivers sign up with **Driver login > New driver? Apply here**, then an admin approves them in the **Drivers** tab.
+4. Drivers sign up with **Driver login > New driver? Apply here**, then an admin approves them on the admin website.
+
+## Admin website
+Admins use a website, not the phone app. It lives in `admin_web/` and is published free with GitHub Pages at `https://chubbyrics.github.io/GelloRide/` (one-time: **Settings > Pages > Source: GitHub Actions**).
+1. On the server set `CORS_ORIGIN=https://chubbyrics.github.io` so the website is allowed to talk to it.
+2. Open the website, type the server address, and log in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
+3. It shows stats, lets you approve or suspend drivers, and lists bookings, including paid-but-cancelled ones that need a refund.
+You can also put the address in `admin_web/config.js` so you don't type it.
 
 **Google sign-in:** in Google Cloud console create OAuth client IDs: an **Android** client (package `ph.gelloride.gelloride` and the SHA-1 from the release notes) and a **Web application** client. Put the Web client ID in `googleServerClientId` (config.dart) and in `GOOGLE_CLIENT_ID` on the server.
 

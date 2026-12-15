@@ -130,7 +130,7 @@ void main() {
     expect(find.text('Continue with Google'), findsOneWidget);
     expect(find.text('Continue with email'), findsOneWidget);
     expect(find.text('Driver login'), findsOneWidget);
-    expect(find.text('Admin login'), findsOneWidget);
+    expect(find.text('Admin login'), findsNothing);
   });
 
   testWidgets('customer home shows search and services', (tester) async {

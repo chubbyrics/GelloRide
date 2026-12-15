@@ -20,10 +20,9 @@ enum Role {
   final String label;
 }
 
-/// Demo mode only. Online staff accounts live on the server.
+/// Demo mode only. Online drivers sign up in the app; admins use the website.
 const demoStaff = {
   Role.driver: (user: 'driver', password: 'driver123', name: 'Demo Driver'),
-  Role.admin: (user: 'admin', password: 'admin123', name: 'Demo Admin'),
 };
 
 class Session {
@@ -108,8 +107,8 @@ class Auth {
       });
     }
     if (role != Role.customer) {
-      final staff = demoStaff[role]!;
-      if (id != staff.user || password != staff.password) {
+      final staff = demoStaff[role];
+      if (staff == null || id != staff.user || password != staff.password) {
         throw const AuthError('Wrong login details.');
       }
       await _open(role, staff.name, staff.user);
