@@ -14,7 +14,10 @@ import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  setUpAll(() => introEveryLaunch = false);
+  setUpAll(() {
+    introEveryLaunch = false;
+    apiUrl = ''; // the tests run in demo mode, never against the real server
+  });
   const rate = Rate(
     base: 40,
     includedKm: 2,

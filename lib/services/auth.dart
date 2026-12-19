@@ -9,7 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/config.dart';
 import 'api.dart';
 
-const bool isOnline = apiUrl != '';
+bool get isOnline => apiUrl.isNotEmpty;
 
 enum Role {
   customer('Passenger / Customer'),
