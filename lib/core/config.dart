@@ -4,7 +4,7 @@ import 'fare.dart';
 /// Address of the GelloRide server (the api/ folder), for example
 /// 'https://gelloride-api.onrender.com' (no slash at the end).
 /// Leave empty for demo mode, where everything stays on this phone.
-const apiUrl = '';
+const apiUrl = 'https://gelloride-api.onrender.com';
 
 /// Google Cloud console > Credentials > the "Web application" OAuth client ID.
 /// Needed for "Continue with Google". Not secret.
