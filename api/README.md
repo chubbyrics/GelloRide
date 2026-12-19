@@ -16,6 +16,8 @@ The server for the passenger app, rider app and admin web. Plain PostgreSQL, no 
 3. Wait for the deploy, then open `https://YOUR-SERVICE.onrender.com/health`. It should say `{"ok":true}`. The tables are created automatically on first start; you do not create them by hand.
 4. If you see "max clients reached" errors, switch `DATABASE_URL` to the Supabase **Transaction pooler** (port 6543).
 
+**New tables:** every table you add in a migration must also run `ALTER TABLE ... ENABLE ROW LEVEL SECURITY;`, otherwise Supabase exposes it to the internet through its own API. A test fails if one is missed.
+
 ## Demo payment (until PayMongo is ready)
 With `DEMO_PAYMENTS=true` (set by `render.yaml`) and no PayMongo key, choosing GCash, Maya or Card opens a fake payment page. Tap **Pay (demo)** and the booking turns **Paid**. No money moves. Remove `DEMO_PAYMENTS` when you add the PayMongo keys.
 

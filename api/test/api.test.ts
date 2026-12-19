@@ -54,6 +54,11 @@ describe('GelloRide API on Postgres', () => {
     await lite.close();
   });
 
+  it('locks every table with row security (Supabase web API safety)', async () => {
+    const r = await lite.query("SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity");
+    assert.deepEqual(r.rows, []);
+  });
+
   it('rejects unauthenticated and wrong-role calls', async () => {
     assert.equal((await call('GET', '/bookings')).status, 401);
     assert.equal((await call('GET', '/admin/stats', undefined, cust)).status, 403);
