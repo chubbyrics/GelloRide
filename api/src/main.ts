@@ -5,9 +5,10 @@ import { poolDb } from './db';
 import { migrate, seedAdmin } from './migrate';
 
 async function main() {
-  const url = process.env.DATABASE_URL;
+  // PGHOST (with PGUSER, PGPASSWORD...) wins over DATABASE_URL when both are set.
+  const url = process.env.PGHOST ? undefined : process.env.DATABASE_URL;
   const secret = process.env.JWT_SECRET;
-  if (!url) throw new Error('Set DATABASE_URL.');
+  if (!url && !process.env.PGHOST) throw new Error('Set PGHOST, PGUSER and PGPASSWORD (or DATABASE_URL).');
   if (!secret || secret.length < 32) throw new Error('Set JWT_SECRET to a random text of at least 32 characters.');
   const db = poolDb(url);
   await migrate(db);

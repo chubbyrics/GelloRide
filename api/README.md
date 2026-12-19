@@ -12,7 +12,7 @@ The server for the passenger app, rider app and admin web. Plain PostgreSQL, no 
 
 ## Deploy for testing (Supabase database + Render server, both free)
 1. **Supabase:** create a project (pick Singapore if offered, and a simple letters-and-numbers database password). Click **Connect** and copy the **Session pooler** connection string (port 5432). Do not use the "Direct connection": it is IPv6 only and fails from Render. Replace `[YOUR-PASSWORD]` in it with your password.
-2. **Render:** New > Blueprint > pick this GitHub repo. It reads `render.yaml`. When asked, fill in `DATABASE_URL` (the string from step 1), `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+2. **Render:** New > Blueprint > pick this GitHub repo. It reads `render.yaml`, which already has the Supabase host and user. When asked, fill in `PGPASSWORD` (your database password), `ADMIN_EMAIL` and `ADMIN_PASSWORD`. (You can use one `DATABASE_URL` instead, but symbols in the password break it.)
 3. Wait for the deploy, then open `https://YOUR-SERVICE.onrender.com/health`. It should say `{"ok":true}`. The tables are created automatically on first start; you do not create them by hand.
 4. If you see "max clients reached" errors, switch `DATABASE_URL` to the Supabase **Transaction pooler** (port 6543).
 

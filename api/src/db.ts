@@ -6,10 +6,16 @@ export interface Db {
   exec(sql: string): Promise<void>;
 }
 
-export function poolDb(url: string): Db & { close(): Promise<void> } {
+/**
+ * Connects with one DATABASE_URL, or (when `url` is undefined) with the standard
+ * PGHOST, PGPORT, PGUSER, PGPASSWORD and PGDATABASE settings. The separate settings
+ * avoid trouble with symbols in the password.
+ */
+export function poolDb(url?: string): Db & { close(): Promise<void> } {
+  const host = url ?? process.env.PGHOST ?? '';
   const pool = new Pool({
-    connectionString: url,
-    ssl: /sslmode=disable|localhost|127\.0\.0\.1/.test(url)
+    ...(url ? { connectionString: url } : {}),
+    ssl: /sslmode=disable|localhost|127\.0\.0\.1/.test(host)
       ? undefined
       : { rejectUnauthorized: false },
     max: Number(process.env.DB_POOL_MAX ?? 5),

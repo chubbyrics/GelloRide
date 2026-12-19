@@ -32,9 +32,9 @@ export async function seedAdmin(db: Db, email?: string, password?: string) {
 }
 
 if (require.main === module) {
-  const url = process.env.DATABASE_URL;
-  if (!url) {
-    console.error('Set DATABASE_URL first.');
+  const url = process.env.PGHOST ? undefined : process.env.DATABASE_URL;
+  if (!url && !process.env.PGHOST) {
+    console.error('Set PGHOST, PGUSER and PGPASSWORD (or DATABASE_URL) first.');
     process.exit(1);
   }
   const db = poolDb(url);

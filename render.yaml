@@ -14,7 +14,16 @@ services:
         value: "22"
       - key: JWT_SECRET
         generateValue: true
-      - key: DATABASE_URL
+      # Supabase Session pooler details. Only the password is secret.
+      - key: PGHOST
+        value: aws-1-ap-southeast-1.pooler.supabase.com
+      - key: PGPORT
+        value: "5432"
+      - key: PGUSER
+        value: postgres.cpdkstvgkhplpxidfvle
+      - key: PGDATABASE
+        value: postgres
+      - key: PGPASSWORD
         sync: false
       - key: ADMIN_EMAIL
         sync: false
