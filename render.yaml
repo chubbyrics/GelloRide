@@ -1,0 +1,27 @@
+# One-click setup on Render: New > Blueprint > pick this repo.
+services:
+  - type: web
+    name: gelloride-api
+    runtime: node
+    region: singapore
+    plan: free
+    rootDir: api
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: CORS_ORIGIN
+        value: https://chubbyrics.github.io
+      # TESTING ONLY. Delete this line once PayMongo is set up.
+      - key: DEMO_PAYMENTS
+        value: "true"

@@ -16,6 +16,10 @@ class HealthController {
   @Public() @Get('health') health() { return { ok: true }; }
   @Public() @Get('paid.html') @Header('Content-Type', 'text/html')
   paid() { return page('Payment received', 'Thank you! You can go back to the GelloRide app now.'); }
+  @Public() @Get('demo-pay.html') @Header('Content-Type', 'text/html')
+  demoPay() {
+    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Demo payment</title></head><body style="font-family:sans-serif;text-align:center;padding:40px 20px;color:#34495F;background:#F4F5EE"><h1>Demo payment</h1><p><b>TEST ONLY: no real money is charged.</b></p><p>Tap the button to pretend the payment went through.</p><button id="pay" style="font-size:18px;padding:14px 28px;border:0;border-radius:10px;background:#4F6D92;color:#fff">Pay (demo)</button><p id="msg"></p><script>const q=new URLSearchParams(location.search);document.getElementById('pay').onclick=async()=>{const m=document.getElementById('msg');m.textContent='Please wait...';try{const r=await fetch('/payments/demo-confirm',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({bookingId:q.get('b'),key:q.get('k')})});const d=await r.json().catch(()=>({}));if(r.ok){document.getElementById('pay').style.display='none';m.textContent='Payment received (demo). You can go back to the GelloRide app now.'}else{m.textContent=d.message||'Something went wrong.'}}catch(e){m.textContent='Cannot reach the server.'}};</script></body></html>`;
+  }
   @Public() @Get('cancelled.html') @Header('Content-Type', 'text/html')
   cancelled() { return page('Payment cancelled', 'No charge was made. Go back to the GelloRide app to try again.'); }
 }

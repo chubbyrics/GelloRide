@@ -12,7 +12,7 @@ export function poolDb(url: string): Db & { close(): Promise<void> } {
     ssl: /sslmode=disable|localhost|127\.0\.0\.1/.test(url)
       ? undefined
       : { rejectUnauthorized: false },
-    max: 10,
+    max: Number(process.env.DB_POOL_MAX ?? 5),
   });
   return {
     query: async (sql, params) => {

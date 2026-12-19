@@ -10,6 +10,7 @@ import { migrate, seedAdmin } from '../src/migrate';
 import { fareFor } from '../src/rates';
 
 const WH = 'whsec_test';
+const config: any = { jwtSecret: 'x'.repeat(40), paymongoWebhookSecret: WH, publicUrl: 'http://x' };
 let app: any;
 let base = '';
 let lite: PGlite;
@@ -36,7 +37,7 @@ describe('GelloRide API on Postgres', () => {
     await migrate(db);
     await seedAdmin(db, 'admin@gelloride.test', 'adminpass123');
     app = await NestFactory.create(
-      AppModule.register(db, { jwtSecret: 'x'.repeat(40), paymongoWebhookSecret: WH, publicUrl: 'http://x' }),
+      AppModule.register(db, config),
       { rawBody: true, logger: false },
     );
     await app.listen(0);
@@ -182,7 +183,35 @@ describe('GelloRide API on Postgres', () => {
     assert.equal(stats.refunds_due, 0);
   });
 
-  it('refuses checkout when PayMongo is not set up', async () => {
+  it('refuses checkout when no online payment is set up', async () => {
     assert.equal((await call('POST', '/payments/checkout', { bookingId: bookingId, method: 'gcash' }, cust)).status, 400);
+    assert.equal((await call('POST', '/payments/demo-confirm', { bookingId, key: 'x' })).status, 404);
+  });
+
+  it('demo payment page marks a booking paid only with the right link key', async () => {
+    config.demoPayments = true;
+    try {
+      const b = (await call('POST', '/bookings', { service: 'sakay', km: 5, pickup, drop, paymentMethod: 'maya' }, cust)).json;
+      assert.equal((await call('POST', '/payments/checkout', { bookingId: b.id, method: 'maya' }, other)).status, 404);
+      const r = await call('POST', '/payments/checkout', { bookingId: b.id, method: 'maya' }, cust);
+      assert.equal(r.status, 201);
+      const url = new URL(r.json.url);
+      assert.equal(url.pathname, '/demo-pay.html');
+      const key = url.searchParams.get('k')!;
+      assert.equal((await call('POST', '/payments/demo-confirm', { bookingId: b.id, key: 'wrong' })).status, 403);
+      assert.equal((await call('GET', `/bookings/${b.id}`, undefined, cust)).json.payment_status, 'unpaid');
+      assert.equal((await call('POST', '/payments/demo-confirm', { bookingId: b.id, key })).status, 201);
+      assert.equal((await call('GET', `/bookings/${b.id}`, undefined, cust)).json.payment_status, 'paid');
+      assert.equal((await call('POST', '/payments/demo-confirm', { bookingId: b.id, key })).json.already, true);
+      // The key for one booking does not work for another.
+      const c2 = (await call('POST', '/bookings', { service: 'sakay', km: 5, pickup, drop, paymentMethod: 'maya' }, cust)).json;
+      assert.equal((await call('POST', '/payments/demo-confirm', { bookingId: c2.id, key })).status, 403);
+      const page = await fetch(base + '/demo-pay.html');
+      assert.equal(page.status, 200);
+      assert.match(await page.text(), /no real money/);
+    } finally {
+      config.demoPayments = false;
+    }
+    assert.equal((await call('POST', '/payments/checkout', { bookingId, method: 'gcash' }, cust)).status, 400);
   });
 });

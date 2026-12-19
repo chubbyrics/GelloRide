@@ -15,6 +15,8 @@ export interface Config {
   googleClientId?: string;
   paymongoSecret?: string;
   paymongoWebhookSecret?: string;
+  /** TESTING ONLY: a fake checkout page that marks bookings paid with no money. */
+  demoPayments?: boolean;
   /** Where PayMongo sends the customer after paying (a simple web page). */
   publicUrl: string;
 }

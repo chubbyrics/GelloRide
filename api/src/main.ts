@@ -18,10 +18,15 @@ async function main() {
       googleClientId: process.env.GOOGLE_CLIENT_ID,
       paymongoSecret: process.env.PAYMONGO_SECRET_KEY,
       paymongoWebhookSecret: process.env.PAYMONGO_WEBHOOK_SECRET,
-      publicUrl: process.env.PUBLIC_URL ?? 'http://localhost:3000',
+      demoPayments: process.env.DEMO_PAYMENTS === 'true',
+      // Render fills RENDER_EXTERNAL_URL with the service's own address.
+      publicUrl: (process.env.PUBLIC_URL ?? process.env.RENDER_EXTERNAL_URL ?? 'http://localhost:3000').replace(/\/+$/, ''),
     }),
     { rawBody: true },
   );
+  if (process.env.DEMO_PAYMENTS === 'true' && !process.env.PAYMONGO_SECRET_KEY) {
+    console.warn('DEMO PAYMENTS ARE ON: bookings can be marked paid with no money. Testing only.');
+  }
   app.enableCors({ origin: process.env.CORS_ORIGIN?.split(',') ?? false });
   await app.listen(Number(process.env.PORT ?? 3000), '0.0.0.0');
 }

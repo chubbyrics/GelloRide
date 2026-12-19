@@ -14,9 +14,11 @@ const googleServerClientId = '';
 /// Set to false before launch so they only show the first time.
 var introEveryLaunch = true;
 
-/// Turn on after PayMongo is set up on the server (see api/README.md).
-/// When false, GCash and Maya stay manual: the customer pays the rider.
-const payMongoEnabled = false;
+/// Lets customers pay GCash / Maya / card inside the app. The server decides
+/// how: PayMongo when its keys are set, or the fake DEMO payment page while
+/// DEMO_PAYMENTS=true (testing only). Needs apiUrl. When false, GCash and Maya
+/// stay manual: the customer pays the rider.
+const payMongoEnabled = true;
 
 /// Facebook Page username, e.g. 'gelloride' for m.me/gelloride.
 const messengerPage = '';
