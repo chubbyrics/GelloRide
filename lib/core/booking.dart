@@ -48,6 +48,13 @@ class Booking {
     this.paymentStatus = 'unpaid',
     this.rating,
     this.ratingComment = '',
+    this.rawStatus = '',
+    this.driverName = '',
+    this.driverPlate = '',
+    this.driverVehicle = '',
+    this.driverRating,
+    this.lastMsgId,
+    this.lastMsgSender,
   });
 
   final String id, customerId, customerName, customerMobile;
@@ -66,6 +73,26 @@ class Booking {
   final String ratingComment;
 
   bool get isPaid => paymentStatus == 'paid';
+
+  // Extra detail the server sends (empty in demo mode).
+  /// pending, accepted, arrived, ongoing, completed or cancelled.
+  final String rawStatus;
+  final String driverName, driverPlate, driverVehicle;
+  final double? driverRating;
+
+  /// Last chat message id and who sent it, for the unread dot.
+  final int? lastMsgId;
+  final String? lastMsgSender;
+
+  bool get riderArrived => rawStatus == 'arrived';
+  bool get tripStarted => rawStatus == 'ongoing';
+
+  /// The status as the customer or rider should read it.
+  String get statusLabel => switch (rawStatus) {
+    'arrived' => 'Rider has arrived',
+    'ongoing' => 'On the trip',
+    _ => status.label,
+  };
 
   Booking copyWith({
     BookingStatus? status,
@@ -127,6 +154,13 @@ class Booking {
     paymentStatus: (j['payment_status'] as String?) ?? 'unpaid',
     rating: (j['rating'] as num?)?.toInt(),
     ratingComment: (j['rating_comment'] as String?) ?? '',
+    rawStatus: j['status'] as String,
+    driverName: (j['driver_name'] as String?) ?? '',
+    driverPlate: (j['driver_plate'] as String?) ?? '',
+    driverVehicle: (j['driver_vehicle'] as String?) ?? '',
+    driverRating: (j['driver_rating'] as num?)?.toDouble(),
+    lastMsgId: (j['last_msg_id'] as num?)?.toInt(),
+    lastMsgSender: j['last_msg_sender'] as String?,
   );
 
   factory Booking.fromJson(Map<String, dynamic> j) => Booking(

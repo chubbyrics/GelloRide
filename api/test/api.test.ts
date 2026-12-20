@@ -4,7 +4,7 @@ import * as crypto from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import { NestFactory } from '@nestjs/core';
-import { AppModule } from '../src/app.module';
+import { AppModule, configureApp } from '../src/app.module';
 import { Db } from '../src/db';
 import { migrate, seedAdmin } from '../src/migrate';
 import { fareFor } from '../src/rates';
@@ -25,6 +25,9 @@ async function call(method: string, path: string, body?: unknown, token?: string
   return { status: res.status, json };
 }
 
+const IMG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 7)]).toString('base64');
+const photo = (kind: string, token: string) => call('PUT', `/me/photo/${kind}`, { image: IMG }, token);
+
 const pickup = { label: 'Maasin Plaza', lat: 10.1325, lng: 124.8369 };
 const drop = { label: 'Maasin Hospital', lat: 10.1500, lng: 124.8500 };
 
@@ -40,14 +43,19 @@ describe('GelloRide API on Postgres', () => {
       AppModule.register(db, config),
       { rawBody: true, logger: false },
     );
+    configureApp(app);
     await app.listen(0);
     base = (await app.getUrl()).replace('[::1]', 'localhost');
     admin = (await call('POST', '/auth/login', { email: 'admin@gelloride.test', password: 'adminpass123' })).json.token;
-    cust = (await call('POST', '/auth/register', { email: 'c@x.ph', name: 'Cust', password: 'password1' })).json.token;
-    other = (await call('POST', '/auth/register', { email: 'o@x.ph', name: 'Other', password: 'password1' })).json.token;
-    const d = (await call('POST', '/auth/register-driver', { email: 'd@x.ph', name: 'Drv', password: 'password1', phone: '0917', plate: 'ABC123' })).json;
+    cust = (await call('POST', '/auth/register', { email: 'c@x.ph', name: 'Cust', password: 'password1', phone: '+63 917 123 4567' })).json.token;
+    other = (await call('POST', '/auth/register', { email: 'o@x.ph', name: 'Other', password: 'password1', phone: '09179999999' })).json.token;
+    await photo('selfie', cust);
+    await photo('selfie', other);
+    const d = (await call('POST', '/auth/register-driver', { email: 'd@x.ph', name: 'Drv', password: 'password1', phone: '09170000001', plate: 'abc 123' })).json;
     driver = d.token;
     driverId = d.user.id;
+    await photo('selfie', driver);
+    await photo('license', driver);
   });
   after(async () => {
     await app.close();
@@ -59,6 +67,50 @@ describe('GelloRide API on Postgres', () => {
     assert.deepEqual(r.rows, []);
   });
 
+  it('needs a real mobile number and checks photos', async () => {
+    assert.equal((await call('POST', '/auth/register', { email: 'n@x.ph', name: 'N', password: 'password1' })).status, 400);
+    assert.equal((await call('POST', '/auth/register', { email: 'n@x.ph', name: 'N', password: 'password1', phone: '123' })).status, 400);
+    assert.equal((await call('POST', '/auth/register-driver', { email: 'n@x.ph', name: 'N', password: 'password1', phone: '09171234567' })).status, 400, 'plate required');
+    assert.equal((await call('PUT', '/me/photo/selfie', { image: Buffer.alloc(300, 1).toString('base64') }, cust)).status, 400, 'not a picture');
+    assert.equal((await call('PUT', '/me/photo/license', { image: IMG }, cust)).status, 400, 'customers have no license');
+    const big = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(1_600_000)]).toString('base64');
+    assert.equal((await call('PUT', '/me/photo/selfie', { image: big }, cust)).status, 400, 'too big');
+    const me = (await call('GET', '/me', undefined, cust)).json;
+    assert.equal(me.phone, '09171234567');
+    assert.deepEqual(me.needs, []);
+    const g = (await call('POST', '/auth/register', { email: 'g@x.ph', name: 'G', password: 'password1', phone: '09175550000' })).json.token;
+    assert.deepEqual((await call('GET', '/me', undefined, g)).json.needs, ['selfie']);
+    assert.equal((await call('POST', '/bookings', { service: 'sakay', km: 3, pickup, drop }, g)).status, 403, 'profile first');
+  });
+
+  it('only lets the admin see photos, and only approves finished driver profiles', async () => {
+    assert.equal((await call('GET', `/admin/users/${driverId}/photo/license`, undefined, cust)).status, 403);
+    const res = await fetch(`${base}/admin/users/${driverId}/photo/license`, { headers: { authorization: `Bearer ${admin}` } });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'image/jpeg');
+    const half = (await call('POST', '/auth/register-driver', { email: 'h@x.ph', name: 'Half', password: 'password1', phone: '09171110000', plate: 'HAF 111' })).json;
+    assert.equal((await call('POST', `/admin/drivers/${half.user.id}/approve`, undefined, admin)).status, 400);
+    const list = (await call('GET', '/admin/drivers', undefined, admin)).json;
+    assert.equal(list.find((x: any) => x.id === half.user.id).has_license, false);
+    assert.equal(list.find((x: any) => x.id === driverId).has_license, true);
+  });
+
+  it('keeps our own list of places, found by name and nearest first', async () => {
+    assert.equal((await call('POST', '/admin/places', { name: 'Maasin Public Market', lat: 10.1330, lng: 124.8400, category: 'market' }, cust)).status, 403);
+    assert.equal((await call('POST', '/admin/places', { name: 'X', lat: 999, lng: 0 }, admin)).status, 400);
+    const a = (await call('POST', '/admin/places', { name: 'Maasin Public Market', lat: 10.1330, lng: 124.8400, category: 'market' }, admin)).json;
+    await call('POST', '/admin/places', { name: 'Maasin Port', address: 'Maasin City', lat: 10.1250, lng: 124.8300, category: 'port' }, admin);
+    await call('POST', '/admin/places', { name: 'Sogod Public Market', lat: 10.3800, lng: 125.0000, category: 'market' }, admin);
+    const hit = (await call('GET', '/places?q=market&lat=10.133&lng=124.84', undefined, cust)).json;
+    assert.deepEqual(hit.places.map((p: any) => p.name), ['Maasin Public Market', 'Sogod Public Market']);
+    assert.ok(hit.places[0].km < hit.places[1].km);
+    assert.equal((await call('GET', '/places?q=100%25', undefined, cust)).json.places.length, 0, 'percent is not a wildcard');
+    assert.equal((await call('GET', '/places', undefined, cust)).json.places.length, 3);
+    assert.equal((await call('GET', '/places')).status, 401);
+    assert.equal((await call('DELETE', `/admin/places/${a.id}`, undefined, admin)).status, 200);
+    assert.equal((await call('GET', '/places?q=market', undefined, cust)).json.places.length, 1);
+  });
+
   it('rejects unauthenticated and wrong-role calls', async () => {
     assert.equal((await call('GET', '/bookings')).status, 401);
     assert.equal((await call('GET', '/admin/stats', undefined, cust)).status, 403);
@@ -66,8 +118,8 @@ describe('GelloRide API on Postgres', () => {
   });
 
   it('registers, blocks duplicates, bad passwords and wrong passwords', async () => {
-    assert.equal((await call('POST', '/auth/register', { email: 'C@x.ph', name: 'Dup', password: 'password1' })).status, 409);
-    assert.equal((await call('POST', '/auth/register', { email: 'z@x.ph', name: 'Z', password: 'short' })).status, 400);
+    assert.equal((await call('POST', '/auth/register', { email: 'C@x.ph', name: 'Dup', password: 'password1', phone: '09171234567' })).status, 409);
+    assert.equal((await call('POST', '/auth/register', { email: 'z@x.ph', name: 'Z', password: 'short', phone: '09171234567' })).status, 400);
     assert.equal((await call('POST', '/auth/login', { email: 'c@x.ph', password: 'nope' })).status, 401);
     assert.equal((await call('POST', '/auth/login', { email: 'c@x.ph', password: 'password1', app: 'driver' })).status, 401);
     assert.equal((await call('GET', '/me', undefined, cust)).json.role, 'customer');
@@ -80,12 +132,12 @@ describe('GelloRide API on Postgres', () => {
   });
 
   it('creates a booking with the server fare, not a client fare', async () => {
-    const r = await call('POST', '/bookings', { service: 'pabili', km: 3, pickup, drop, fare: 1, note: 'Bread', paymentMethod: 'gcash', customerMobile: '09171234567' }, cust);
+    const r = await call('POST', '/bookings', { service: 'pabili', km: 3, pickup, drop, fare: 1, note: 'Bread', paymentMethod: 'gcash', customerMobile: '09000000000' }, cust);
     assert.equal(r.status, 201);
     assert.notEqual(r.json.fare, 1);
     assert.equal(r.json.fare, fareFor('pabili', r.json.km));
     assert.equal(r.json.customer_name, 'Cust');
-    assert.equal(r.json.customer_mobile, '09171234567');
+    assert.equal(r.json.customer_mobile, '09171234567', 'comes from the account, not the request');
     bookingId = r.json.id;
     assert.equal((await call('POST', '/bookings', { service: 'bad', km: 3, pickup, drop }, cust)).status, 400);
   });
@@ -112,7 +164,9 @@ describe('GelloRide API on Postgres', () => {
     assert.ok(open[0].away_km > 0);
     assert.equal(open[0].customer_mobile, null, 'number is hidden until accepted');
     assert.equal(open[0].customer_name, 'Cust');
-    const d2 = (await call('POST', '/auth/register-driver', { email: 'd2@x.ph', name: 'D2', password: 'password1', phone: '0918' })).json;
+    const d2 = (await call('POST', '/auth/register-driver', { email: 'd2@x.ph', name: 'D2', password: 'password1', phone: '09180000002', plate: 'XYZ 987' })).json;
+    await photo('selfie', d2.token);
+    await photo('license', d2.token);
     await call('POST', `/admin/drivers/${d2.user.id}/approve`, undefined, admin);
     await call('PUT', '/driver/online', { online: true }, d2.token);
     const [a, b] = await Promise.all([
@@ -134,12 +188,71 @@ describe('GelloRide API on Postgres', () => {
     assert.equal((await call('GET', `/bookings/${bookingId}/driver-location`, undefined, other)).status, 404);
   });
 
+  it('shows who the rider is, with pictures, to the people on the trip only', async () => {
+    const b = (await call('GET', `/bookings/${bookingId}`, undefined, cust)).json;
+    assert.equal(b.driver_name, 'Drv');
+    assert.equal(b.driver_plate, 'ABC 123');
+    const loc = (await call('GET', `/bookings/${bookingId}/driver-location`, undefined, cust)).json;
+    assert.equal(loc.phase, 'pickup');
+    assert.ok(loc.distanceKm > 0);
+    const get = (path: string, t: string) => fetch(base + path, { headers: { authorization: `Bearer ${t}` } });
+    assert.equal((await get(`/bookings/${bookingId}/photo/driver`, cust)).status, 200);
+    assert.equal((await get(`/bookings/${bookingId}/photo/customer`, driver)).status, 200);
+    assert.equal((await get(`/bookings/${bookingId}/photo/customer`, cust)).status, 404, 'you cannot ask for your own side');
+    assert.equal((await get(`/bookings/${bookingId}/photo/driver`, other)).status, 404);
+  });
+
+  it('chats during the trip, privately, and deletes the chat when the trip ends', async () => {
+    const m = `/bookings/${bookingId}/messages`;
+    assert.equal((await call('GET', m, undefined, other)).status, 404);
+    assert.equal((await call('POST', m, { body: '' }, cust)).status, 400);
+    assert.equal((await call('POST', m, { body: 'Nasa gate na ko' }, cust)).status, 201);
+    assert.equal((await call('POST', m, { body: 'Sige, padating na' }, driver)).status, 201);
+    const asDriver = (await call('GET', m, undefined, driver)).json;
+    assert.deepEqual(asDriver.map((x: any) => x.mine), [false, true]);
+    const next = (await call('GET', `${m}?after=${asDriver[0].id}`, undefined, cust)).json;
+    assert.equal(next.length, 1);
+    assert.equal(next[0].body, 'Sige, padating na');
+    const view = (await call('GET', `/bookings/${bookingId}`, undefined, cust)).json;
+    assert.equal(view.last_msg_id, asDriver[1].id);
+    assert.notEqual(view.last_msg_sender, null);
+  });
+
+  it('lets the customer change the trip, but not the pickup after a rider accepted', async () => {
+    const url = `/bookings/${bookingId}`;
+    assert.equal((await call('PATCH', url, { pickup: { ...pickup, label: 'Elsewhere' }, km: 3 }, cust)).status, 400);
+    assert.equal((await call('PATCH', url, { note: 'x' }, other)).status, 404);
+    const before = (await call('GET', url, undefined, cust)).json;
+    const farther = { label: 'Far place', lat: 10.2, lng: 124.9 };
+    const r = await call('PATCH', url, { drop: farther, km: 9, note: 'Ring the bell' }, cust);
+    assert.equal(r.status, 200);
+    assert.equal(r.json.drop_label, 'Far place');
+    assert.equal(r.json.note, 'Ring the bell');
+    assert.equal(r.json.fare, fareFor('pabili', r.json.km));
+    assert.notEqual(r.json.fare, before.fare);
+    assert.equal((await call('PATCH', url, { paymentMethod: 'cash' }, cust)).status, 400);
+  });
+
   it('follows the trip steps in order', async () => {
     assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'nonsense' }, driver)).status, 400);
     assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'arrived' }, driver)).status, 201);
     assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'ongoing' }, driver)).status, 201);
     assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'completed' }, driver)).status, 201);
     assert.equal((await call('POST', `/bookings/${bookingId}/cancel`, undefined, cust)).status, 400);
+    const left = await lite.query('SELECT count(*)::int AS n FROM messages WHERE booking_id = $1', [bookingId]);
+    assert.equal((left.rows[0] as any).n, 0, 'chat is deleted when the trip ends');
+    assert.equal((await call('GET', `/bookings/${bookingId}/messages`, undefined, cust)).status, 403);
+    assert.equal((await call('PATCH', `/bookings/${bookingId}`, { note: 'late' }, cust)).status, 400);
+  });
+
+  it('edits a waiting booking freely and cancelling clears its chat', async () => {
+    const b = (await call('POST', '/bookings', { service: 'sakay', km: 4, pickup, drop }, cust)).json;
+    const r = await call('PATCH', `/bookings/${b.id}`, { pickup: { label: 'New spot', lat: 10.14, lng: 124.84 }, km: 2, paymentMethod: 'gcash' }, cust);
+    assert.equal(r.status, 200);
+    assert.equal(r.json.pickup_label, 'New spot');
+    assert.equal(r.json.payment_method, 'gcash');
+    assert.equal((await call('POST', `/bookings/${b.id}/cancel`, undefined, cust)).status, 201);
+    assert.equal((await call('PATCH', `/bookings/${b.id}`, { note: 'x' }, cust)).status, 400);
   });
 
   it('lets a customer rate once, and totals the driver summary', async () => {

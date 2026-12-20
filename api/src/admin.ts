@@ -26,7 +26,9 @@ export class AdminService {
     const ok = ['pending', 'approved', 'suspended'];
     if (status && !ok.includes(status)) throw new BadRequestException('Unknown status.');
     const r = await this.db.query(
-      `SELECT u.id, u.full_name, u.email, u.phone, d.status, d.online, d.vehicle, d.plate, d.created_at
+      `SELECT u.id, u.full_name, u.email, u.phone, d.status, d.online, d.vehicle, d.plate, d.created_at,
+         EXISTS (SELECT 1 FROM user_photos p WHERE p.user_id = u.id AND p.kind = 'selfie') AS has_selfie,
+         EXISTS (SELECT 1 FROM user_photos p WHERE p.user_id = u.id AND p.kind = 'license') AS has_license
        FROM drivers d JOIN users u ON u.id = d.user_id
        WHERE ($1::text IS NULL OR d.status = $1) ORDER BY d.created_at DESC LIMIT 200`,
       [status ?? null],
@@ -36,6 +38,17 @@ export class AdminService {
 
   async setDriver(id: string, status: 'approved' | 'suspended') {
     if (!UUID.test(id)) throw new NotFoundException();
+    if (status === 'approved') {
+      const c = (await this.db.query(
+        `SELECT u.phone, d.plate,
+           (SELECT count(*)::int FROM user_photos p WHERE p.user_id = u.id AND p.kind IN ('selfie','license')) AS photos
+         FROM drivers d JOIN users u ON u.id = d.user_id WHERE d.user_id = $1`,
+        [id],
+      )).rows[0];
+      if (c && (!c.phone || !c.plate || c.photos < 2)) {
+        throw new BadRequestException('This driver has not finished the profile (mobile, plate, selfie and license).');
+      }
+    }
     const r = await this.db.query(
       'UPDATE drivers SET status = $1, online = CASE WHEN $1 = \'approved\' THEN online ELSE false END WHERE user_id = $2 RETURNING user_id',
       [status, id],

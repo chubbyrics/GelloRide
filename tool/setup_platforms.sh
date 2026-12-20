@@ -33,16 +33,14 @@ data['CFBundleDisplayName'] = 'GelloRide'
 data['NSLocationWhenInUseUsageDescription'] = (
     'GelloRide uses your location to set pickup points and run the fare meter.')
 data['UIBackgroundModes'] = ['location']
+data['NSCameraUsageDescription'] = 'GelloRide uses the camera for your selfie and driver license photo.'
+data['NSPhotoLibraryUsageDescription'] = 'GelloRide lets you choose a photo of your driver license.'
 info.write_bytes(plistlib.dumps(data))
 PY
 
-# App icon (needs ImageMagick; skipped if not installed).
-if command -v convert >/dev/null; then
-  for pair in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
-    convert assets/images/icon.png -resize "${pair#*:}x${pair#*:}" \
-      "android/app/src/main/res/mipmap-${pair%:*}/ic_launcher.png"
-  done
-fi
+# App icon from assets/images/icon.png (adaptive icon on Android).
+flutter pub get
+dart run flutter_launcher_icons
 
 # Android's release lint crashes on the Google Maps plugin, so skip that step.
 gradle=android/build.gradle.kts

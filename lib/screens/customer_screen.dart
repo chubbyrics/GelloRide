@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import '../core/fare.dart';
 import '../core/theme.dart';
 import '../services/auth.dart';
+import '../services/bookings.dart';
 import 'account_tab.dart';
 import 'booking_list.dart';
 import 'booking_screen.dart';
+import 'tracking_screen.dart';
 
 const serviceIcons = {
   Service.sakay: Icons.two_wheeler,
@@ -25,14 +27,26 @@ class _CustomerScreenState extends State<CustomerScreen> {
   int _tab = 0;
 
   Future<void> _book(Service service) async {
-    final booked = await Navigator.push<bool>(
+    final bookedId = await Navigator.push<String>(
       context,
       MaterialPageRoute(
         builder: (_) =>
             BookingScreen(service: service, session: widget.session),
       ),
     );
-    if (booked == true && mounted) setState(() => _tab = 1);
+    if (bookedId == null || !mounted) return;
+    setState(() => _tab = 1);
+    if (isOnline) {
+      // Straight to the live trip screen: finding a rider, then the rider on the map.
+      try {
+        final booking = await Bookings.get(bookedId);
+        if (!mounted) return;
+        await Navigator.push<void>(
+          context,
+          MaterialPageRoute(builder: (_) => TrackingScreen(booking: booking)),
+        );
+      } catch (_) {}
+    }
   }
 
   Widget _tile(Service s) => Expanded(

@@ -10,9 +10,21 @@ import 'auth.dart';
 import 'geo.dart';
 
 class DriverFix {
-  const DriverFix(this.point, this.time);
+  const DriverFix(
+    this.point,
+    this.time, {
+    this.distanceKm,
+    this.etaMinutes,
+    this.toDropoff = false,
+  });
   final LatLng point;
   final DateTime? time;
+
+  /// Worked out by the server: road distance and minutes to the pickup point,
+  /// or to the destination once the trip has started.
+  final double? distanceKm;
+  final int? etaMinutes;
+  final bool toDropoff;
 }
 
 /// "Arriving in about 5 min" style text.
@@ -66,16 +78,23 @@ class Tracking {
       return DriverFix(
         LatLng((j['lat'] as num).toDouble(), (j['lng'] as num).toDouble()),
         DateTime.tryParse((j['at'] as String?) ?? '')?.toLocal(),
+        distanceKm: (j['distanceKm'] as num?)?.toDouble(),
+        etaMinutes: (j['etaMinutes'] as num?)?.toInt(),
+        toDropoff: j['phase'] == 'dropoff',
       );
     },
     const Duration(seconds: 6),
   );
 
-  static Stream<BookingStatus?> watchStatus(String bookingId) =>
-      _poll<BookingStatus>(() async {
-        final j = await Api.call('GET', '/bookings/$bookingId') as Map;
-        return parseStatus(j['status'] as String);
-      }, const Duration(seconds: 6));
+  /// The whole booking, refreshed every few seconds (status, rider, changes, chat).
+  static Stream<Booking?> watchBooking(String bookingId) => _poll<Booking>(
+    () async => Booking.fromApi(
+      Map<String, dynamic>.from(
+        await Api.call('GET', '/bookings/$bookingId') as Map,
+      ),
+    ),
+    const Duration(seconds: 5),
+  );
 }
 
 /// Sends the driver's GPS position while they have an accepted booking.

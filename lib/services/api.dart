@@ -43,6 +43,12 @@ class Api {
     }
   }
 
+  /// Sign-in header for pictures that the server only shows to the right people.
+  static Future<Map<String, String>> authHeaders() async {
+    final saved = await token();
+    return {if (saved != null) 'authorization': 'Bearer $saved'};
+  }
+
   /// Returns the decoded JSON reply. Throws [ApiError].
   static Future<dynamic> call(
     String method,
@@ -62,6 +68,7 @@ class Api {
       'GET' => http.get(uri, headers: headers),
       'POST' => http.post(uri, headers: headers, body: encoded),
       'PUT' => http.put(uri, headers: headers, body: encoded),
+      'PATCH' => http.patch(uri, headers: headers, body: encoded),
       _ => throw ArgumentError('Unknown method $method'),
     };
     final http.Response res;

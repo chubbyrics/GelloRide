@@ -26,10 +26,20 @@ const demoStaff = {
 };
 
 class Session {
-  const Session(this.role, this.name, this.id);
+  const Session(
+    this.role,
+    this.name,
+    this.id, {
+    this.needs = const [],
+    this.phone = '',
+  });
   final Role role;
   final String name;
   final String id;
+
+  /// What the person still has to add: phone, selfie, license, plate.
+  final List<String> needs;
+  final String phone;
 }
 
 class AuthError implements Exception {
@@ -50,6 +60,8 @@ class Auth {
     Role.values.byName(u['role'] as String),
     (u['name'] as String?) ?? '',
     u['id'] as String,
+    needs: [for (final n in (u['needs'] as List? ?? const [])) '$n'],
+    phone: (u['phone'] as String?) ?? '',
   );
 
   static Future<Session?> current() async {
@@ -140,9 +152,8 @@ class Auth {
           'name': name.trim(),
           'email': id,
           'password': password,
-          if (role == Role.driver) 'phone': phone.trim(),
-          if (role == Role.driver && plate.trim().isNotEmpty)
-            'plate': plate.trim(),
+          'phone': phone.trim(),
+          if (role == Role.driver) 'plate': plate.trim(),
         },
       );
       return false;
@@ -154,6 +165,44 @@ class Auth {
     await prefs.setStringList(_key(id), [name.trim(), _hash(id, password)]);
     await _open(Role.customer, name.trim(), id);
     return false;
+  }
+
+  /// Saves the mobile number (used when an account was made without one).
+  static Future<void> setPhone(String phone) async {
+    try {
+      await Api.call('PUT', '/me/phone', body: {'phone': phone.trim()});
+    } on ApiError catch (e) {
+      throw AuthError(e.message);
+    }
+  }
+
+  static Future<void> setPlate(String plate, {String vehicle = ''}) async {
+    try {
+      await Api.call(
+        'PUT',
+        '/me/plate',
+        body: {
+          'plate': plate.trim(),
+          if (vehicle.trim().isNotEmpty) 'vehicle': vehicle.trim(),
+        },
+      );
+    } on ApiError catch (e) {
+      throw AuthError(e.message);
+    }
+  }
+
+  /// Uploads a selfie or a driver's license picture (kind: selfie | license).
+  static Future<void> uploadPhoto(String kind, List<int> bytes) async {
+    try {
+      await Api.call(
+        'PUT',
+        '/me/photo/$kind',
+        body: {'image': base64Encode(bytes)},
+        timeout: const Duration(seconds: 60),
+      );
+    } on ApiError catch (e) {
+      throw AuthError(e.message);
+    }
   }
 
   /// Signs in with a Google account. The server checks the Google token.

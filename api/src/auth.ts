@@ -8,13 +8,14 @@ import {
   Inject,
   Injectable,
   Post,
+  Put,
   Req,
   UnauthorizedException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { OAuth2Client } from 'google-auth-library';
 import { Db } from './db';
-import { AuthUser, Config, Limiter, Public, Role, signToken } from './security';
+import { AuthUser, Config, Limiter, Public, Role, Roles, signToken } from './security';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const text = (v: unknown, max: number, name: string, required = true): string | null => {
@@ -26,6 +27,26 @@ const text = (v: unknown, max: number, name: string, required = true): string | 
   return v.trim();
 };
 export { text };
+
+/** Philippine mobile numbers, stored as 09XXXXXXXXX. */
+export function phoneOf(v: unknown, required = true): string | null {
+  const raw = text(v, 30, 'Mobile number', required);
+  if (raw == null) return null;
+  let d = raw.replace(/[\s\-()]/g, '');
+  if (d.startsWith('+63')) d = '0' + d.slice(3);
+  else if (d.startsWith('63') && d.length === 12) d = '0' + d.slice(2);
+  if (!/^09\d{9}$/.test(d)) throw new BadRequestException('Enter a mobile number like 09171234567.');
+  return d;
+}
+
+const plateOf = (v: unknown, required: boolean) => {
+  const t = text(v, 12, 'Plate number', required);
+  if (t == null) return null;
+  const up = t.toUpperCase().replace(/\s+/g, ' ');
+  if (!/^[A-Z0-9][A-Z0-9 -]{1,9}$/.test(up)) throw new BadRequestException('Plate number looks wrong.');
+  return up;
+};
+export { plateOf };
 
 @Injectable()
 export class AuthService {
@@ -48,7 +69,8 @@ export class AuthService {
     const password = text(b.password, 200, 'Password')!;
     if (!EMAIL.test(email)) throw new BadRequestException('Email is invalid.');
     if (password.length < 8) throw new BadRequestException('Password needs at least 8 characters.');
-    const phone = text(b.phone, 30, 'Phone', role === 'driver');
+    const phone = phoneOf(b.phone);
+    const plate = role === 'driver' ? plateOf(b.plate, true) : null;
     const hash = await bcrypt.hash(password, 10);
     let row: any;
     try {
@@ -68,7 +90,7 @@ export class AuthService {
       await this.db.query('INSERT INTO drivers (user_id, vehicle, plate) VALUES ($1,$2,$3)', [
         row.id,
         text(b.vehicle, 60, 'Vehicle', false),
-        text(b.plate, 20, 'Plate', false),
+        plate,
       ]);
     }
     return this.reply(row);
@@ -131,10 +153,36 @@ export class AuthService {
     return this.reply(u);
   }
 
+  /** What the person still has to give us before they can use the app. */
   async me(user: AuthUser) {
     const u = (await this.db.query('SELECT id, role, full_name, email, phone FROM users WHERE id = $1', [user.id])).rows[0];
     if (!u) throw new UnauthorizedException('Please sign in.');
-    return { id: u.id, role: u.role, name: u.full_name, email: u.email, phone: u.phone };
+    const photos = (await this.db.query('SELECT kind FROM user_photos WHERE user_id = $1', [u.id])).rows.map((r: any) => r.kind);
+    const needs: string[] = [];
+    if (!u.phone) needs.push('phone');
+    if (!photos.includes('selfie')) needs.push('selfie');
+    if (u.role === 'driver') {
+      if (!photos.includes('license')) needs.push('license');
+      const d = (await this.db.query('SELECT plate FROM drivers WHERE user_id = $1', [u.id])).rows[0];
+      if (!d?.plate) needs.push('plate');
+    }
+    return { id: u.id, role: u.role, name: u.full_name, email: u.email, phone: u.phone, needs };
+  }
+
+  async setPhone(user: AuthUser, b: any) {
+    await this.db.query('UPDATE users SET phone = $1 WHERE id = $2', [phoneOf(b.phone), user.id]);
+    return this.me(user);
+  }
+
+  async setPlate(user: AuthUser, b: any) {
+    const plate = plateOf(b.plate, true);
+    const r = await this.db.query('UPDATE drivers SET plate = $1, vehicle = COALESCE($2, vehicle) WHERE user_id = $3 RETURNING user_id', [
+      plate,
+      text(b.vehicle, 60, 'Vehicle', false),
+      user.id,
+    ]);
+    if (!r.rows.length) throw new BadRequestException('Only drivers have a plate number.');
+    return this.me(user);
   }
 }
 
@@ -147,4 +195,6 @@ export class AuthController {
   @Public() @Post('auth/login') login(@Body() b: any, @Req() req: any) { return this.auth.login(b ?? {}, req.ip ?? ''); }
   @Public() @Post('auth/google') google(@Body() b: any) { return this.auth.google(b ?? {}); }
   @Get('me') me(@Req() req: any) { return this.auth.me(req.user); }
+  @Put('me/phone') phone(@Req() req: any, @Body() b: any) { return this.auth.setPhone(req.user, b ?? {}); }
+  @Roles('driver') @Put('me/plate') plate(@Req() req: any, @Body() b: any) { return this.auth.setPlate(req.user, b ?? {}); }
 }

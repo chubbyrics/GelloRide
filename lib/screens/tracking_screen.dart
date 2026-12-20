@@ -8,12 +8,22 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/booking.dart';
 import '../core/meter.dart';
 import '../core/theme.dart';
+import '../services/api.dart';
 import '../services/auth.dart';
+import '../services/bookings.dart';
 import '../services/geo.dart';
 import '../services/tracking.dart';
+import '../widgets/person_photo.dart';
 import '../widgets/ride_map.dart';
+import 'auth_gate.dart';
+import 'chat_screen.dart';
+import 'edit_booking_screen.dart';
+import 'rate_dialog.dart';
 
-/// Shows where the rider is and when they will arrive at the pickup point.
+final _never = DateTime.fromMillisecondsSinceEpoch(0);
+
+/// The customer's live trip: finding a rider, the rider coming to the pickup
+/// (with distance and arrival time), the ride itself, and changing or cancelling.
 class TrackingScreen extends StatefulWidget {
   const TrackingScreen({super.key, required this.booking});
   final Booking booking;
@@ -25,26 +35,34 @@ class TrackingScreen extends StatefulWidget {
 class _TrackingScreenState extends State<TrackingScreen> {
   static const _etaEvery = Duration(seconds: 30);
 
-  late final LatLng _pickup = LatLng(
-    widget.booking.pickupLat,
-    widget.booking.pickupLng,
-  );
-  late final LatLng _dropoff = LatLng(
-    widget.booking.dropoffLat,
-    widget.booking.dropoffLng,
-  );
+  late Booking _b = widget.booking;
+  LatLng get _pickup => LatLng(_b.pickupLat, _b.pickupLng);
+  LatLng get _dropoff => LatLng(_b.dropoffLat, _b.dropoffLng);
+
+  /// Where the rider is heading: the pickup first, then the destination.
+  LatLng get _target => _state == 'ongoing' ? _dropoff : _pickup;
+
+  /// pending, accepted, arrived, ongoing, completed or cancelled.
+  String get _state => _b.rawStatus.isNotEmpty ? _b.rawStatus : _b.status.name;
+  bool get _riderAssigned =>
+      _state == 'accepted' || _state == 'arrived' || _state == 'ongoing';
+  bool get _ended => _state == 'completed' || _state == 'cancelled';
 
   StreamSubscription<DriverFix?>? _locationSub;
-  StreamSubscription<BookingStatus?>? _statusSub;
+  StreamSubscription<Booking?>? _bookingSub;
   Timer? _clock;
-  LatLng? _driver;
-  DateTime? _seen;
+  DriverFix? _fix;
   RouteInfo? _route;
-  DateTime _etaAt = DateTime.fromMillisecondsSinceEpoch(0);
-  BookingStatus _status = BookingStatus.accepted;
+  DateTime _etaAt = _never;
+  double? _startKm;
   int _fitToken = 0;
   List<LatLng> _fit = const [];
   bool _gotFirstFix = false;
+  bool _busy = false;
+  bool _askedRating = false;
+  int _seenMsg = 0;
+
+  LatLng? get _driver => _fix?.point;
 
   // Demo mode: a made-up rider drives to the pickup so the screen can be seen.
   late final LatLng _demoStart = LatLng(
@@ -58,11 +76,9 @@ class _TrackingScreenState extends State<TrackingScreen> {
   void initState() {
     super.initState();
     if (isOnline) {
-      _locationSub = Tracking.watchDriver(widget.booking.id)
-          .listen(_onFix, onError: (Object _) {});
-      _statusSub = Tracking.watchStatus(widget.booking.id).listen((s) {
-        if (s != null && mounted) setState(() => _status = s);
-      }, onError: (Object _) {});
+      _bookingSub = Tracking.watchBooking(_b.id)
+          .listen(_onBooking, onError: (Object _) {});
+      _syncDriverStream();
     } else {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _onFix(DriverFix(_demoStart, DateTime.now())),
@@ -93,16 +109,46 @@ class _TrackingScreenState extends State<TrackingScreen> {
   @override
   void dispose() {
     _locationSub?.cancel();
-    _statusSub?.cancel();
+    _bookingSub?.cancel();
     _clock?.cancel();
     super.dispose();
+  }
+
+  /// Follows the rider's GPS only while a rider is on the trip.
+  void _syncDriverStream() {
+    if (!isOnline) return;
+    if (_riderAssigned && _locationSub == null) {
+      _locationSub = Tracking.watchDriver(_b.id)
+          .listen(_onFix, onError: (Object _) {});
+    } else if (!_riderAssigned && _locationSub != null) {
+      _locationSub!.cancel();
+      _locationSub = null;
+    }
+  }
+
+  void _onBooking(Booking? nb) {
+    if (nb == null || !mounted) return;
+    final stateChanged = nb.rawStatus != _b.rawStatus;
+    setState(() => _b = nb);
+    if (stateChanged) {
+      _etaAt = _never;
+      _route = null;
+      _startKm = null;
+      _recenter();
+      if (_fix != null) _refreshEta();
+    }
+    _syncDriverStream();
+    if (_state == 'completed' && !_askedRating && _b.rating == null) {
+      _askedRating = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _rate());
+    }
   }
 
   void _onFix(DriverFix? fix) {
     if (fix == null || !mounted) return;
     setState(() {
-      _driver = fix.point;
-      _seen = fix.time;
+      _fix = fix;
+      _startKm ??= _km;
       if (!_gotFirstFix) {
         _gotFirstFix = true;
         _recenter();
@@ -110,6 +156,49 @@ class _TrackingScreenState extends State<TrackingScreen> {
     });
     _refreshEta();
   }
+
+  void _recenter() {
+    _fit = [if (_driver != null) _driver!, _target];
+    _fitToken++;
+  }
+
+  Future<void> _refreshEta() async {
+    final driver = _driver;
+    if (driver == null || DateTime.now().difference(_etaAt) < _etaEvery) return;
+    _etaAt = DateTime.now();
+    final route = await findRoute(driver, _target);
+    if (mounted) setState(() => _route = route);
+  }
+
+  /// Straight-line distance for the moment before a route arrives.
+  double get _straightKm {
+    final d = _driver;
+    if (d == null) return 0;
+    return metersBetween(
+          d.latitude,
+          d.longitude,
+          _target.latitude,
+          _target.longitude,
+        ) *
+        1.3 /
+        1000;
+  }
+
+  double get _km => _route?.km ?? _fix?.distanceKm ?? _straightKm;
+  int get _minutes =>
+      _route?.etaMinutes ??
+      _fix?.etaMinutes ??
+      max(1, roughMinutes(_straightKm).ceil());
+
+  /// 0 when the rider was first seen, 1 when the rider is at the pickup.
+  double get _progress {
+    final start = _startKm;
+    if (start == null || start < 0.05) return 0;
+    return (1 - _km / start).clamp(0.0, 1.0);
+  }
+
+  bool get _unread =>
+      (_b.lastMsgId ?? 0) > _seenMsg && _b.lastMsgSender != _b.customerId;
 
   Future<void> _emergency() async {
     final call = await showDialog<bool>(
@@ -132,58 +221,310 @@ class _TrackingScreenState extends State<TrackingScreen> {
     if (call == true) await launchUrl(Uri.parse('tel:911'));
   }
 
-  void _recenter() {
-    _fit = [if (_driver != null) _driver!, _pickup];
-    _fitToken++;
+  Future<void> _refreshBooking() async {
+    if (isOnline) {
+      final fresh = await Bookings.get(_b.id);
+      if (mounted) setState(() => _b = fresh);
+    }
   }
 
-  Future<void> _refreshEta() async {
-    final driver = _driver;
-    if (driver == null || DateTime.now().difference(_etaAt) < _etaEvery) return;
-    _etaAt = DateTime.now();
-    final route = await findRoute(driver, _pickup);
-    if (mounted) setState(() => _route = route);
+  Future<void> _cancel() async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Cancel this booking?'),
+        content: Text(
+          [
+            if (_state == 'pending')
+              'No rider has taken it yet.'
+            else
+              'Your rider is already on the way.',
+            if (_b.isPaid)
+              'You already paid online. GelloRide will refund you.',
+          ].join(' '),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Keep it'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Cancel booking'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    setState(() => _busy = true);
+    try {
+      await Bookings.cancel(_b.id);
+      if (isOnline) {
+        await _refreshBooking();
+      } else if (mounted) {
+        setState(() => _b = _b.copyWith(status: BookingStatus.cancelled));
+      }
+    } on ApiError catch (e) {
+      if (mounted) toast(context, e.message);
+    } catch (_) {
+      if (mounted) toast(context, 'Could not cancel. Try again.');
+    }
+    if (mounted) setState(() => _busy = false);
   }
 
-  /// Straight-line distance for the moment before a route arrives.
-  double get _fallbackKm {
-    final d = _driver;
-    if (d == null) return 0;
-    return metersBetween(
-          d.latitude,
-          d.longitude,
-          _pickup.latitude,
-          _pickup.longitude,
-        ) *
-        1.3 /
-        1000;
+  Future<void> _edit() async {
+    final changed = await Navigator.push<Booking>(
+      context,
+      MaterialPageRoute(builder: (_) => EditBookingScreen(booking: _b)),
+    );
+    if (changed == null || !mounted) return;
+    setState(() {
+      _b = changed;
+      _etaAt = _never;
+      _route = null;
+      _recenter();
+    });
+    _refreshEta();
+  }
+
+  Future<void> _chat() async {
+    setState(() => _seenMsg = _b.lastMsgId ?? 0);
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChatScreen(
+          bookingId: _b.id,
+          otherName: _b.driverName.isEmpty ? 'Your rider' : _b.driverName,
+          asDriver: false,
+        ),
+      ),
+    );
+    if (mounted) setState(() => _seenMsg = _b.lastMsgId ?? 0);
+  }
+
+  Future<void> _rate() async {
+    if (!mounted) return;
+    final r = await askRating(context);
+    if (r == null) return;
+    try {
+      await Bookings.rate(_b.id, r.stars, r.comment);
+      await _refreshBooking();
+    } on ApiError catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
+  String get _headline {
+    switch (_state) {
+      case 'pending':
+        return 'Finding your rider...';
+      case 'arrived':
+        return 'Your rider has arrived';
+      case 'ongoing':
+        return _driver == null
+            ? 'On your way'
+            : 'On your way · about $_minutes min left';
+      case 'completed':
+        return 'Trip completed';
+      case 'cancelled':
+        return 'Booking cancelled';
+    }
+    if (_driver == null) return "Waiting for your rider's GPS...";
+    if (_km < 0.05) return 'Your rider has arrived';
+    return etaText(_minutes);
+  }
+
+  Widget _riderCard() => Row(
+    children: [
+      PersonPhoto(bookingId: _b.id, who: 'driver'),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _b.driverName.isEmpty ? 'Your rider' : _b.driverName,
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 16,
+                color: Brand.deep,
+              ),
+            ),
+            Text(
+              [
+                if (_b.driverRating != null)
+                  '★ ${_b.driverRating!.toStringAsFixed(1)}',
+                if (_b.driverVehicle.isNotEmpty) _b.driverVehicle,
+              ].join(' · '),
+              style: const TextStyle(color: Brand.muted),
+            ),
+            if (_b.driverPlate.isNotEmpty)
+              Container(
+                margin: const EdgeInsets.only(top: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  border: Border.all(color: Brand.deep),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  _b.driverPlate,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+      if (isOnline)
+        Stack(
+          children: [
+            IconButton.filledTonal(
+              tooltip: 'Chat with your rider',
+              onPressed: _chat,
+              icon: const Icon(Icons.chat_bubble),
+            ),
+            if (_unread)
+              const Positioned(
+                right: 6,
+                top: 6,
+                child: CircleAvatar(radius: 6, backgroundColor: Brand.accent),
+              ),
+          ],
+        ),
+    ],
+  );
+
+  Widget _placeRow(IconData icon, Color color, String text) => Padding(
+    padding: const EdgeInsets.only(top: 4),
+    child: Row(
+      children: [
+        Icon(icon, color: color, size: 18),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+      ],
+    ),
+  );
+
+  List<Widget> _panel() {
+    final seen = _fix?.time;
+    final age = seen == null ? null : DateTime.now().difference(seen);
+    final stale = age != null && age > const Duration(minutes: 2);
+    final showDistance = _riderAssigned && !_ended && _driver != null;
+    return [
+      if (!isOnline)
+        const Padding(
+          padding: EdgeInsets.only(bottom: 8),
+          child: Text(
+            'Demo mode: this rider is simulated.',
+            style: TextStyle(color: Brand.accent, fontWeight: FontWeight.w700),
+          ),
+        ),
+      Text(
+        _headline,
+        style: const TextStyle(
+          fontSize: 22,
+          fontWeight: FontWeight.w800,
+          color: Brand.deep,
+        ),
+      ),
+      if (_state == 'pending') ...[
+        Center(
+          child: Image.asset('assets/images/mascot_waving.gif', height: 130),
+        ),
+        const Text(
+          'Nearby riders can see your booking. You can still change it or cancel.',
+          style: TextStyle(color: Brand.muted),
+        ),
+      ],
+      if (showDistance) ...[
+        Text(
+          _state == 'ongoing'
+              ? '${_km.toStringAsFixed(1)} km to your destination'
+              : '${_km.toStringAsFixed(1)} km from your pickup',
+          style: const TextStyle(color: Brand.muted),
+        ),
+        if (_state == 'accepted')
+          _ArrivalTrack(progress: _progress, km: _km, minutes: _minutes),
+        if (age != null)
+          Text(
+            stale
+                ? 'Rider location is old (${agoText(age)}). They may have no signal.'
+                : 'Rider location updated ${agoText(age)}',
+            style: TextStyle(color: stale ? Brand.accent : Brand.muted),
+          ),
+      ],
+      if (_riderAssigned && _b.driverName.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        _riderCard(),
+      ],
+      const SizedBox(height: 12),
+      _placeRow(Icons.trip_origin, Brand.blue, _b.pickup),
+      _placeRow(Icons.location_on, Brand.accent, _b.dropoff),
+      Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(
+          '₱${_b.fare} · ${_b.payment.label}'
+          '${_b.isPaid ? ' (paid)' : ''}',
+          style: const TextStyle(
+            fontWeight: FontWeight.w700,
+            color: Brand.deep,
+          ),
+        ),
+      ),
+      if (_state == 'completed' && _b.rating == null && isOnline)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: FilledButton.tonal(
+            onPressed: _rate,
+            child: const Text('Rate your rider'),
+          ),
+        ),
+      if (_state == 'cancelled' && _b.isPaid)
+        const Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: Text(
+            'You paid online, so GelloRide will refund you.',
+            style: TextStyle(color: Brand.accent),
+          ),
+        ),
+      if (!_ended && isOnline)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _busy ? null : _edit,
+                  icon: const Icon(Icons.edit_location_alt),
+                  label: const Text('Change'),
+                ),
+              ),
+              if (_state != 'ongoing') ...[
+                const SizedBox(width: 12),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Brand.accent,
+                    ),
+                    onPressed: _busy ? null : _cancel,
+                    icon: const Icon(Icons.close),
+                    label: const Text('Cancel'),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+    ];
   }
 
   @override
   Widget build(BuildContext context) {
-    final seen = _seen;
-    final age = seen == null ? null : DateTime.now().difference(seen);
-    final stale = age != null && age > const Duration(minutes: 2);
-    final route = _route;
-    final km = route?.km ?? _fallbackKm;
-    final minutes = route?.etaMinutes ?? max(1, roughMinutes(km).ceil());
-    final ended =
-        _status == BookingStatus.completed ||
-        _status == BookingStatus.cancelled;
-
-    final String headline;
-    if (ended) {
-      headline = _status == BookingStatus.completed
-          ? 'Trip completed'
-          : 'Booking cancelled';
-    } else if (_driver == null) {
-      headline = 'Waiting for your rider\'s GPS...';
-    } else if (km < 0.05) {
-      headline = 'Your rider has arrived';
-    } else {
-      headline = etaText(minutes);
-    }
-
+    final height = MediaQuery.sizeOf(context).height;
     return Scaffold(
       body: Column(
         children: [
@@ -193,8 +534,8 @@ class _TrackingScreenState extends State<TrackingScreen> {
                 RideMap(
                   from: _pickup,
                   to: _dropoff,
-                  route: null,
-                  driver: _driver,
+                  route: _riderAssigned ? _route?.points : null,
+                  driver: _riderAssigned ? _driver : null,
                   fit: _fit,
                   fitToken: _fitToken,
                 ),
@@ -245,83 +586,14 @@ class _TrackingScreenState extends State<TrackingScreen> {
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
             child: SafeArea(
               top: false,
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (!isOnline)
-                      const Padding(
-                        padding: EdgeInsets.only(bottom: 8),
-                        child: Text(
-                          'Demo mode: this rider is simulated.',
-                          style: TextStyle(
-                            color: Brand.accent,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    Text(
-                      headline,
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                        color: Brand.deep,
-                      ),
-                    ),
-                    if (!ended && _driver != null)
-                      Text(
-                        '${km.toStringAsFixed(1)} km from your pickup'
-                        '${route == null || route.isRough ? ' (rough guess)' : ''}',
-                        style: const TextStyle(color: Brand.muted),
-                      ),
-                    if (age != null && !ended)
-                      Text(
-                        stale
-                            ? 'Rider location is old (${agoText(age)}). They may have no signal.'
-                            : 'Rider location updated ${agoText(age)}',
-                        style: TextStyle(
-                          color: stale ? Brand.accent : Brand.muted,
-                        ),
-                      ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.trip_origin,
-                          color: Brand.blue,
-                          size: 18,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            widget.booking.pickup,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.location_on,
-                          color: Brand.accent,
-                          size: 18,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            widget.booking.dropoff,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: height * 0.6),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: _panel(),
+                  ),
                 ),
               ),
             ),
@@ -330,4 +602,93 @@ class _TrackingScreenState extends State<TrackingScreen> {
       ),
     );
   }
+}
+
+/// The mascot slides along a line towards the pickup pin as the rider gets closer.
+class _ArrivalTrack extends StatelessWidget {
+  const _ArrivalTrack({
+    required this.progress,
+    required this.km,
+    required this.minutes,
+  });
+  final double progress;
+  final double km;
+  final int minutes;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: Column(
+      children: [
+        LayoutBuilder(
+          builder: (context, box) {
+            const avatar = 44.0;
+            final room = box.maxWidth - avatar;
+            return SizedBox(
+              height: 58,
+              child: Stack(
+                children: [
+                  Positioned(
+                    left: avatar / 2,
+                    right: avatar / 2,
+                    top: 46,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        minHeight: 8,
+                        backgroundColor: Brand.ice,
+                        color: Brand.blue,
+                      ),
+                    ),
+                  ),
+                  const Positioned(
+                    right: 8,
+                    top: 8,
+                    child: Icon(
+                      Icons.location_on,
+                      color: Brand.accent,
+                      size: 34,
+                    ),
+                  ),
+                  AnimatedPositioned(
+                    duration: const Duration(milliseconds: 700),
+                    curve: Curves.easeOut,
+                    left: room * progress,
+                    top: 0,
+                    child: Container(
+                      width: avatar,
+                      height: avatar,
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Brand.blue, width: 2),
+                      ),
+                      child: Image.asset('assets/images/rider.png'),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+        Row(
+          children: [
+            const Text('Your rider', style: TextStyle(color: Brand.muted)),
+            const Spacer(),
+            Text(
+              '${km.toStringAsFixed(1)} km · $minutes min',
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                color: Brand.deep,
+              ),
+            ),
+            const Spacer(),
+            const Text('Pickup', style: TextStyle(color: Brand.muted)),
+          ],
+        ),
+      ],
+    ),
+  );
 }

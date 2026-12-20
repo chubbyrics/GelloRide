@@ -61,8 +61,9 @@ class WelcomeScreen extends StatelessWidget {
             ),
             const SizedBox(height: 20),
             Center(
-              child: ClipOval(
-                child: Image.asset('assets/images/mascot.jpg', height: 190),
+              child: Image.asset(
+                'assets/images/mascot_cutout.png',
+                height: 200,
               ),
             ),
             const SizedBox(height: 16),

@@ -5,6 +5,7 @@ import '../services/auth.dart';
 import '../services/tracking.dart';
 import 'customer_screen.dart';
 import 'intro_screen.dart';
+import 'profile_setup_screen.dart';
 import 'splash_screen.dart';
 import 'staff_screens.dart';
 import 'welcome_screen.dart';
@@ -51,6 +52,9 @@ class _AuthGateState extends State<AuthGate> {
         return _showIntro
             ? IntroScreen(onDone: () => setState(() => _showIntro = false))
             : const WelcomeScreen();
+      }
+      if (isOnline && session.role != Role.admin && session.needs.isNotEmpty) {
+        return ProfileSetupScreen(session: session);
       }
       return switch (session.role) {
         Role.customer => CustomerScreen(session: session),

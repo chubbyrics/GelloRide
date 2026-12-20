@@ -3,8 +3,11 @@ import { APP_GUARD } from '@nestjs/core';
 import { AdminController, AdminService } from './admin';
 import { AuthController, AuthService } from './auth';
 import { BookingsController, BookingsService } from './bookings';
+import { ChatController, ChatService } from './chat';
 import { Db } from './db';
 import { DriverController, DriverService } from './driver';
+import { PlacesController, PlacesService } from './places';
+import { PhotosController, PhotosService } from './photos';
 import { PaymentsController, PaymentsService } from './payments';
 import { AuthGuard, Config, Public } from './security';
 
@@ -24,12 +27,18 @@ class HealthController {
   cancelled() { return page('Payment cancelled', 'No charge was made. Go back to the GelloRide app to try again.'); }
 }
 
+/** Settings shared by the real server and the tests. */
+export function configureApp(app: any) {
+  // Selfies and license photos arrive as base64 text, so allow bigger bodies than the 100kb default.
+  app.useBodyParser('json', { limit: '3mb' });
+}
+
 @Module({})
 export class AppModule {
   static register(db: Db, config: Config): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, AuthController, BookingsController, DriverController, PaymentsController, AdminController],
+      controllers: [HealthController, AuthController, BookingsController, DriverController, PaymentsController, AdminController, PhotosController, ChatController, PlacesController],
       providers: [
         { provide: 'DB', useValue: db },
         { provide: 'CONFIG', useValue: config },
@@ -39,6 +48,9 @@ export class AppModule {
         DriverService,
         PaymentsService,
         AdminService,
+        PhotosService,
+        ChatService,
+        PlacesService,
       ],
     };
   }

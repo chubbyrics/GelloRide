@@ -14,8 +14,11 @@ import '../services/bookings.dart';
 import '../services/driver_status.dart';
 import '../services/payments.dart';
 import '../services/tracking.dart';
+import '../widgets/person_photo.dart';
 import 'auth_gate.dart';
+import 'chat_screen.dart';
 import 'customer_screen.dart';
+import 'rate_dialog.dart';
 import 'tracking_screen.dart';
 
 String mapPin(double lat, double lng) =>
@@ -158,58 +161,36 @@ class _BookingListState extends State<BookingList> {
   }
 
   Future<void> _rate(Booking b) async {
-    var stars = 5;
-    final comment = TextEditingController();
-    final send = await showDialog<bool>(
-      context: context,
-      builder: (c) => StatefulBuilder(
-        builder: (c, setStars) => AlertDialog(
-          title: const Text('Rate your rider'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  for (var i = 1; i <= 5; i++)
-                    IconButton(
-                      tooltip: '$i stars',
-                      onPressed: () => setStars(() => stars = i),
-                      icon: Icon(
-                        i <= stars ? Icons.star : Icons.star_border,
-                        color: Brand.accent,
-                        size: 32,
-                      ),
-                    ),
-                ],
-              ),
-              TextField(
-                controller: comment,
-                maxLength: 300,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Comment (optional)',
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const Text('Later'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const Text('Send'),
-            ),
-          ],
+    final r = await askRating(context);
+    if (r != null) await _run(() => Bookings.rate(b.id, r.stars, r.comment));
+  }
+
+  /// Last chat message each booking showed us, for the "new message" mark.
+  final _seenMsg = <String, int>{};
+
+  bool _unread(Booking b) =>
+      (b.lastMsgId ?? 0) > (_seenMsg[b.id] ?? 0) &&
+      b.lastMsgSender != widget.session.id;
+
+  Future<void> _chat(Booking b) async {
+    setState(() => _seenMsg[b.id] = b.lastMsgId ?? 0);
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChatScreen(
+          bookingId: b.id,
+          otherName: b.customerName,
+          asDriver: true,
         ),
       ),
     );
-    final text = comment.text;
-    comment.dispose();
-    if (send == true) await _run(() => Bookings.rate(b.id, stars, text));
+    await _load();
   }
+
+  void _openTrip(Booking b) => Navigator.push<void>(
+    context,
+    MaterialPageRoute(builder: (_) => TrackingScreen(booking: b)),
+  ).then((_) => _load());
 
   String _payLabel(Booking b) {
     if (b.payment == Payment.cash) return 'Cash';
@@ -246,31 +227,35 @@ class _BookingListState extends State<BookingList> {
             onPressed: () => _payNow(b),
             child: Text('Pay now · ₱${b.fare}'),
           ),
-        if (b.status == BookingStatus.accepted)
-          FilledButton.tonal(
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(
-                builder: (_) => TrackingScreen(booking: b),
-              ),
-            ),
-            child: const Text('Track rider'),
+        FilledButton.tonal(
+          onPressed: () => _openTrip(b),
+          child: Text(
+            b.status == BookingStatus.accepted ? 'Track rider' : 'Open trip',
           ),
-        TextButton(
-          onPressed: () => sendBooking(context, messageFor(b), true),
-          child: const Text('Messenger'),
         ),
-        TextButton(
-          onPressed: () => sendBooking(context, messageFor(b), false),
-          child: const Text('Text'),
-        ),
+        if (!isOnline) ...[
+          TextButton(
+            onPressed: () => sendBooking(context, messageFor(b), true),
+            child: const Text('Messenger'),
+          ),
+          TextButton(
+            onPressed: () => sendBooking(context, messageFor(b), false),
+            child: const Text('Text'),
+          ),
+        ],
         if (b.status == BookingStatus.pending) cancel,
       ],
       Role.driver => [
-        TextButton(
-          onPressed: () => launchUrl(Uri.parse('tel:${b.customerMobile}')),
-          child: const Text('Call'),
-        ),
+        if (isOnline && b.status == BookingStatus.accepted)
+          TextButton(
+            onPressed: () => _chat(b),
+            child: Text(_unread(b) ? 'Chat ●' : 'Chat'),
+          ),
+        if (b.customerMobile.isNotEmpty)
+          TextButton(
+            onPressed: () => launchUrl(Uri.parse('tel:${b.customerMobile}')),
+            child: const Text('Call'),
+          ),
         TextButton(
           onPressed: () => launchUrl(
             Uri.parse(mapPin(b.pickupLat, b.pickupLng)),
@@ -283,10 +268,25 @@ class _BookingListState extends State<BookingList> {
             onPressed: () => _run(() => Bookings.accept(b.id, widget.session)),
             child: const Text('Accept'),
           )
+        else if (isOnline && b.rawStatus == 'accepted')
+          FilledButton.tonal(
+            onPressed: () => _run(() => Bookings.step(b.id, 'arrived')),
+            child: const Text('I have arrived'),
+          )
+        else if (isOnline && b.rawStatus == 'arrived')
+          FilledButton.tonal(
+            onPressed: () => _run(() => Bookings.step(b.id, 'ongoing')),
+            child: const Text('Start trip'),
+          )
         else
           FilledButton.tonal(
             onPressed: () => _run(() => Bookings.complete(b.id)),
             child: const Text('Complete'),
+          ),
+        if (isOnline && (b.rawStatus == 'accepted' || b.rawStatus == 'arrived'))
+          TextButton(
+            onPressed: () => _run(() => Bookings.cancel(b.id)),
+            child: const Text('Give up job'),
           ),
       ],
       Role.admin => [cancel],
@@ -323,7 +323,7 @@ class _BookingListState extends State<BookingList> {
             ),
             const SizedBox(height: 6),
             Text(
-              b.status.label,
+              b.statusLabel,
               style: const TextStyle(
                 color: Brand.accent,
                 fontWeight: FontWeight.w700,
@@ -370,7 +370,26 @@ class _BookingListState extends State<BookingList> {
                 ),
               ),
             if (widget.session.role != Role.customer)
-              Text('${b.customerName} · ${b.customerMobile}'),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    if (isOnline &&
+                        widget.session.role == Role.driver &&
+                        b.status == BookingStatus.accepted) ...[
+                      PersonPhoto(bookingId: b.id, who: 'customer', size: 40),
+                      const SizedBox(width: 10),
+                    ],
+                    Expanded(
+                      child: Text(
+                        b.customerMobile.isEmpty
+                            ? b.customerName
+                            : '${b.customerName} · ${b.customerMobile}',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             Text(
               '${_payLabel(b)} · ${b.km.toStringAsFixed(1)} km · '
               '${t.month}/${t.day} ${t.hour}:${t.minute.toString().padLeft(2, '0')}',

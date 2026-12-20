@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/booking.dart';
 import 'api.dart';
 import 'auth.dart';
+import 'geo.dart';
 
 /// Bookings live on the GelloRide server (PostgreSQL).
 /// In demo mode they only exist on this phone.
@@ -51,10 +52,48 @@ class Bookings {
         },
         'note': booking.details,
         'paymentMethod': booking.payment.name,
-        'customerMobile': booking.customerMobile,
       },
     ) as Map;
     return row['id'] as String;
+  }
+
+  /// One booking as the server has it now.
+  static Future<Booking> get(String id) async => Booking.fromApi(
+    Map<String, dynamic>.from(await Api.call('GET', '/bookings/$id') as Map),
+  );
+
+  /// The customer changes a trip. Only what is passed changes. The server
+  /// works out the new fare and refuses what is no longer allowed.
+  static Future<Booking> edit(
+    String id, {
+    Place? pickup,
+    Place? drop,
+    double? km,
+    String? note,
+    Payment? payment,
+  }) async {
+    Map<String, Object> pt(Place p) => {
+      'label': p.name,
+      'lat': p.point.latitude,
+      'lng': p.point.longitude,
+    };
+    final row = await Api.call(
+      'PATCH',
+      '/bookings/$id',
+      body: {
+        if (pickup != null) 'pickup': pt(pickup),
+        if (drop != null) 'drop': pt(drop),
+        if (km != null) 'km': km,
+        if (note != null) 'note': note,
+        if (payment != null) 'paymentMethod': payment.name,
+      },
+    ) as Map;
+    return Booking.fromApi(Map<String, dynamic>.from(row));
+  }
+
+  /// Driver steps: 'arrived', 'ongoing' (start the trip) or 'completed'.
+  static Future<void> step(String id, String status) async {
+    await Api.call('POST', '/bookings/$id/status', body: {'status': status});
   }
 
   /// The customer rates the rider once, after the trip is completed.

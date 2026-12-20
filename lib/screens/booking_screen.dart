@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -17,6 +16,7 @@ import 'auth_gate.dart';
 import 'booking_list.dart';
 import 'customer_screen.dart';
 import 'payments.dart';
+import 'place_picker.dart';
 
 class BookingScreen extends StatefulWidget {
   const BookingScreen({
@@ -39,6 +39,30 @@ class _BookingScreenState extends State<BookingScreen> {
   bool _busy = false;
   int _request = 0;
   Payment _payment = Payment.cash;
+  LatLng? _me;
+  int _fitToken = 0;
+  List<LatLng> _fit = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _autoLocate();
+  }
+
+  /// Uses the customer's real GPS as the starting point as soon as the screen opens.
+  Future<void> _autoLocate() async {
+    final here = await myLocationPlace();
+    if (here == null || !mounted) return;
+    setState(() {
+      _me = here.point;
+      _fit = [here.point];
+      _fitToken++;
+    });
+    // Pabili starts at the shop, so only the other services get GPS as the start.
+    if (_places[0] == null && widget.service != Service.pabili) {
+      await _setPlace(0, here);
+    }
+  }
 
   String _title(int i) {
     final buying = widget.service == Service.pabili;
@@ -72,74 +96,28 @@ class _BookingScreenState extends State<BookingScreen> {
   }
 
   Future<void> _useMyLocation(int i) async {
-    final problem = await locationProblem();
-    if (problem != null) return _say(problem);
-    try {
-      final p = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 20),
-        ),
-      );
-      if (!mounted) return;
-      await _setPlace(
-        i,
-        Place('My current location', LatLng(p.latitude, p.longitude)),
-      );
-    } catch (_) {
-      _say('Could not get your location. Try again outdoors.');
+    final here = await myLocationPlace();
+    if (!mounted) return;
+    if (here == null) {
+      return _say('Could not get your location. Turn on GPS and try again.');
     }
+    setState(() => _me = here.point);
+    await _setPlace(i, here);
   }
 
-  Future<void> _search(int i) async {
+  /// Lets the customer pick a point: our places, search, GPS or a pin.
+  Future<void> _choose(int i) async {
     setState(() => _active = i);
-    final place = await showModalBottomSheet<Place>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => _SearchSheet(title: _title(i)),
-    );
+    final place = await pickPlace(context, title: _title(i), near: _me);
     if (place != null && mounted) await _setPlace(i, place);
   }
 
-  /// Lets the customer pick a point by search, GPS or a pin on the map.
-  Future<void> _choose(int i) async {
-    setState(() => _active = i);
-    final how = await showModalBottomSheet<String>(
-      context: context,
-      builder: (c) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.search),
-              title: const Text('Search a place'),
-              onTap: () => Navigator.pop(c, 'search'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.my_location),
-              title: const Text('Use my current location'),
-              onTap: () => Navigator.pop(c, 'gps'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.push_pin),
-              title: const Text('Pin on the map'),
-              subtitle: const Text('Tap the exact spot on the map'),
-              onTap: () => Navigator.pop(c, 'pin'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (!mounted) return;
-    switch (how) {
-      case 'search':
-        await _search(i);
-      case 'gps':
-        await _useMyLocation(i);
-      case 'pin':
-        _say('Tap the map to set: ${_title(i)}');
-    }
+  /// A tap on the map: use the spot now, then look up its street name.
+  Future<void> _pin(int i, LatLng point) async {
+    await _setPlace(i, Place('Pinned location', point, kind: 'pin'));
+    final name = await reverseName(point);
+    if (!mounted || _places[i]?.point != point) return;
+    setState(() => _places[i] = Place(name, point, kind: 'pin'));
   }
 
   Widget _placeRow(int i) => ListTile(
@@ -167,7 +145,7 @@ class _BookingScreenState extends State<BookingScreen> {
   Future<void> _review() async {
     final from = _places[0], to = _places[1], route = _route;
     if (from == null || to == null || route == null) return;
-    final booked = await showModalBottomSheet<bool>(
+    final bookedId = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -180,7 +158,7 @@ class _BookingScreenState extends State<BookingScreen> {
         payment: _payment,
       ),
     );
-    if (booked == true && mounted) Navigator.pop(context, true);
+    if (bookedId != null && mounted) Navigator.pop(context, bookedId);
   }
 
   Widget _fare() {
@@ -233,8 +211,11 @@ class _BookingScreenState extends State<BookingScreen> {
                   from: _places[0]?.point,
                   to: _places[1]?.point,
                   route: _route?.points,
-                  onTap: (point) =>
-                      _setPlace(_active, Place('Pinned on map', point)),
+                  me: _me,
+                  fit: _fit,
+                  fitToken: _fitToken,
+                  initialCenter: _me,
+                  onTap: (point) => _pin(_active, point),
                 ),
                 SafeArea(
                   child: Padding(
@@ -343,7 +324,9 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
     super.initState();
     SharedPreferences.getInstance().then((prefs) {
       if (mounted && _mobile.text.isEmpty) {
-        _mobile.text = prefs.getString('mobile:${widget.session.id}') ?? '';
+        _mobile.text = widget.session.phone.isNotEmpty
+            ? widget.session.phone
+            : prefs.getString('mobile:${widget.session.id}') ?? '';
       }
     });
   }
@@ -359,7 +342,7 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
     id: DateTime.now().microsecondsSinceEpoch.toString(),
     customerId: widget.session.id,
     customerName: widget.session.name,
-    customerMobile: _mobile.text.trim(),
+    customerMobile: isOnline ? widget.session.phone : _mobile.text.trim(),
     service: widget.service,
     pickup: widget.from.name,
     pickupLat: widget.from.point.latitude,
@@ -379,10 +362,12 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
     setState(() => _busy = true);
     final booking = _booking();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      'mobile:${widget.session.id}',
-      booking.customerMobile,
-    );
+    if (!isOnline) {
+      await prefs.setString(
+        'mobile:${widget.session.id}',
+        booking.customerMobile,
+      );
+    }
     try {
       final id = await Bookings.create(booking);
       if (Payments.isOnlineMethod(booking.payment)) {
@@ -394,7 +379,7 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
           );
         }
       }
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) Navigator.pop(context, id);
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
@@ -487,17 +472,20 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
                 style: const TextStyle(color: Brand.muted),
               ),
               const SizedBox(height: 12),
-              TextFormField(
-                controller: _mobile,
-                keyboardType: TextInputType.phone,
-                validator: (v) => RegExp(r'^09\d{9}$').hasMatch(v?.trim() ?? '')
-                    ? null
-                    : 'Use an 11-digit number starting with 09',
-                decoration: const InputDecoration(
-                  labelText: 'Your mobile number',
+              if (!isOnline) ...[
+                TextFormField(
+                  controller: _mobile,
+                  keyboardType: TextInputType.phone,
+                  validator: (v) =>
+                      RegExp(r'^09\d{9}$').hasMatch(v?.trim() ?? '')
+                      ? null
+                      : 'Use an 11-digit number starting with 09',
+                  decoration: const InputDecoration(
+                    labelText: 'Your mobile number',
+                  ),
                 ),
-              ),
-              const SizedBox(height: 10),
+                const SizedBox(height: 10),
+              ],
               TextFormField(
                 controller: _details,
                 minLines: 1,
@@ -519,71 +507,4 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
       ),
     );
   }
-}
-
-class _SearchSheet extends StatefulWidget {
-  const _SearchSheet({required this.title});
-  final String title;
-
-  @override
-  State<_SearchSheet> createState() => _SearchSheetState();
-}
-
-class _SearchSheetState extends State<_SearchSheet> {
-  List<Place> _results = [];
-  String _status = 'Type a place or barangay, then press search.';
-
-  // Search runs on submit only, as the free search service requires.
-  Future<void> _run(String query) async {
-    if (query.trim().isEmpty) return;
-    setState(() => _status = 'Searching...');
-    try {
-      final results = await searchPlaces(query.trim());
-      if (!mounted) return;
-      setState(() {
-        _results = results;
-        _status = results.isEmpty
-            ? 'Nothing found. Close this and tap the map instead.'
-            : '';
-      });
-    } catch (_) {
-      if (mounted) {
-        setState(() => _status = 'Search failed. Check your internet.');
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(
-      16,
-      16,
-      16,
-      MediaQuery.viewInsetsOf(context).bottom + 16,
-    ),
-    child: Column(
-      children: [
-        TextField(
-          autofocus: true,
-          textInputAction: TextInputAction.search,
-          onSubmitted: _run,
-          decoration: InputDecoration(labelText: widget.title),
-        ),
-        if (_status.isNotEmpty)
-          Padding(padding: const EdgeInsets.all(12), child: Text(_status)),
-        Expanded(
-          child: ListView(
-            children: [
-              for (final p in _results)
-                ListTile(
-                  leading: const Icon(Icons.place_outlined),
-                  title: Text(p.name),
-                  onTap: () => Navigator.pop(context, p),
-                ),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
 }

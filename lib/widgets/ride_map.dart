@@ -17,6 +17,9 @@ class RideMap extends StatefulWidget {
     this.driver,
     this.fit,
     this.fitToken = 0,
+    this.me,
+    this.initialCenter,
+    this.onCenterChanged,
   });
 
   final LatLng? from;
@@ -31,6 +34,15 @@ class RideMap extends StatefulWidget {
   final List<LatLng>? fit;
   final int fitToken;
 
+  /// The phone's own GPS position, drawn as a blue dot.
+  final LatLng? me;
+
+  /// Where the map starts when there is no pickup yet.
+  final LatLng? initialCenter;
+
+  /// Called while the map moves (for the "move the map under the pin" picker).
+  final ValueChanged<LatLng>? onCenterChanged;
+
   @override
   State<RideMap> createState() => _RideMapState();
 }
@@ -40,6 +52,21 @@ class _RideMapState extends State<RideMap> {
 
   final _osm = MapController();
   g.GoogleMapController? _google;
+  g.BitmapDescriptor? _riderIcon;
+
+  @override
+  void initState() {
+    super.initState();
+    if (useGoogleMaps) {
+      g.BitmapDescriptor.asset(
+        const ImageConfiguration(),
+        'assets/images/rider.png',
+        width: 56,
+      ).then((icon) {
+        if (mounted) setState(() => _riderIcon = icon);
+      });
+    }
+  }
 
   @override
   void didUpdateWidget(RideMap old) {
@@ -115,17 +142,38 @@ class _RideMapState extends State<RideMap> {
     child: Icon(Icons.location_on, size: 40, color: color),
   );
 
+  /// The GelloRide mascot, so customers can spot their rider on the map.
   Marker _rider(LatLng point) => Marker(
     point: point,
-    width: 44,
-    height: 44,
+    width: 64,
+    height: 64,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: Colors.white,
+        border: Border.all(color: Brand.blue, width: 2),
+        boxShadow: const [BoxShadow(blurRadius: 6, color: Colors.black26)],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: Image.asset('assets/images/rider.png', fit: BoxFit.contain),
+      ),
+    ),
+  );
+
+  Marker _meDot(LatLng point) => Marker(
+    point: point,
+    width: 26,
+    height: 26,
     child: const DecoratedBox(
       decoration: BoxDecoration(
-        color: Brand.deep,
         shape: BoxShape.circle,
+        color: Color(0xFF2D7FF9),
+        border: Border.fromBorderSide(
+          BorderSide(color: Colors.white, width: 3),
+        ),
         boxShadow: [BoxShadow(blurRadius: 6, color: Colors.black26)],
       ),
-      child: Icon(Icons.two_wheeler, color: Colors.white),
     ),
   );
 
@@ -136,10 +184,18 @@ class _RideMapState extends State<RideMap> {
     if (useGoogleMaps) {
       return g.GoogleMap(
         initialCameraPosition: g.CameraPosition(
-          target: _g(from ?? _maasin),
-          zoom: 13,
+          target: _g(widget.initialCenter ?? from ?? _maasin),
+          zoom: 14,
         ),
         onMapCreated: (c) => _google = c,
+        onCameraMove: widget.onCenterChanged == null
+            ? null
+            : (p) => widget.onCenterChanged!(
+                LatLng(p.target.latitude, p.target.longitude),
+              ),
+        myLocationEnabled: widget.me != null,
+        myLocationButtonEnabled: false,
+        zoomControlsEnabled: false,
         onTap: (p) => widget.onTap?.call(LatLng(p.latitude, p.longitude)),
         rotateGesturesEnabled: false,
         markers: {
@@ -164,9 +220,11 @@ class _RideMapState extends State<RideMap> {
               markerId: const g.MarkerId('rider'),
               position: _g(driver),
               infoWindow: const g.InfoWindow(title: 'Your rider'),
-              icon: g.BitmapDescriptor.defaultMarkerWithHue(
-                g.BitmapDescriptor.hueGreen,
-              ),
+              icon:
+                  _riderIcon ??
+                  g.BitmapDescriptor.defaultMarkerWithHue(
+                    g.BitmapDescriptor.hueGreen,
+                  ),
             ),
         },
         polylines: {
@@ -183,8 +241,11 @@ class _RideMapState extends State<RideMap> {
     return FlutterMap(
       mapController: _osm,
       options: MapOptions(
-        initialCenter: from ?? _maasin,
-        initialZoom: 13,
+        initialCenter: widget.initialCenter ?? from ?? _maasin,
+        initialZoom: 14,
+        onPositionChanged: widget.onCenterChanged == null
+            ? null
+            : (camera, hasGesture) => widget.onCenterChanged!(camera.center),
         interactionOptions: const InteractionOptions(
           flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
         ),
@@ -203,6 +264,7 @@ class _RideMapState extends State<RideMap> {
           ),
         MarkerLayer(
           markers: [
+            if (widget.me != null) _meDot(widget.me!),
             if (from != null) _pin(from, Brand.blue),
             if (to != null) _pin(to, Brand.accent),
             if (driver != null) _rider(driver),

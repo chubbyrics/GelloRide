@@ -1,0 +1,260 @@
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../core/theme.dart';
+import '../services/auth.dart';
+import 'auth_gate.dart';
+
+/// Asks for whatever is still missing: mobile number, selfie, and for drivers
+/// the plate number and a photo of the driver's license.
+class ProfileSetupScreen extends StatefulWidget {
+  const ProfileSetupScreen({super.key, required this.session});
+  final Session session;
+
+  @override
+  State<ProfileSetupScreen> createState() => _ProfileSetupScreenState();
+}
+
+class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
+  late List<String> _needs = List.of(widget.session.needs);
+  final _phone = TextEditingController();
+  final _plate = TextEditingController();
+  String? _busy;
+  String? _error;
+
+  bool get _driver => widget.session.role == Role.driver;
+
+  @override
+  void dispose() {
+    _phone.dispose();
+    _plate.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    final s = await Auth.current();
+    if (!mounted) return;
+    if (s == null || s.needs.isEmpty) {
+      restart(context);
+      return;
+    }
+    setState(() {
+      _needs = s.needs;
+      _busy = null;
+    });
+  }
+
+  Future<void> _run(String what, Future<void> Function() job) async {
+    setState(() {
+      _busy = what;
+      _error = null;
+    });
+    try {
+      await job();
+      await _refresh();
+    } on AuthError catch (e) {
+      _fail(e.message);
+    } catch (_) {
+      _fail('That did not work. Check your internet and try again.');
+    }
+  }
+
+  void _fail(String message) {
+    if (!mounted) return;
+    setState(() {
+      _busy = null;
+      _error = message;
+    });
+  }
+
+  Future<void> _photo(String kind, ImageSource source) => _run(kind, () async {
+    final big = kind == 'license';
+    final XFile? shot;
+    try {
+      shot = await ImagePicker().pickImage(
+        source: source,
+        preferredCameraDevice: kind == 'selfie'
+            ? CameraDevice.front
+            : CameraDevice.rear,
+        maxWidth: big ? 1600 : 900,
+        maxHeight: big ? 1600 : 900,
+        imageQuality: 75,
+      );
+    } catch (_) {
+      throw const AuthError('The camera could not open. Check its permission.');
+    }
+    if (shot == null) return; // cancelled
+    await Auth.uploadPhoto(kind, await shot.readAsBytes());
+  });
+
+  Widget _card({
+    required IconData icon,
+    required String title,
+    required String help,
+    required List<Widget> children,
+    required String key,
+  }) => Card(
+    margin: const EdgeInsets.only(bottom: 14),
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: Brand.blue),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                    color: Brand.deep,
+                  ),
+                ),
+              ),
+              if (_busy == key)
+                const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(help, style: const TextStyle(color: Brand.muted)),
+          const SizedBox(height: 12),
+          ...children,
+        ],
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = _busy != null;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Finish your profile'),
+        actions: [
+          TextButton(
+            onPressed: busy ? null : () => signOut(context),
+            child: const Text('Log out'),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Text(
+            _driver
+                ? 'A few things before you can drive'
+                : 'A few things before you can book',
+            style: const TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              color: Brand.deep,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _driver
+                ? 'This keeps riders and drivers safe. An admin checks them before you go online.'
+                : 'This keeps riders and passengers safe. You only do this once.',
+            style: const TextStyle(color: Brand.muted),
+          ),
+          const SizedBox(height: 18),
+          if (_needs.contains('phone'))
+            _card(
+              key: 'phone',
+              icon: Icons.phone_android,
+              title: 'Mobile number',
+              help: 'Saved to your account, so you never type it again.',
+              children: [
+                TextField(
+                  controller: _phone,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    labelText: 'Mobile number',
+                    hintText: '09171234567',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                FilledButton(
+                  onPressed: busy
+                      ? null
+                      : () => _run('phone', () => Auth.setPhone(_phone.text)),
+                  child: const Text('Save number'),
+                ),
+              ],
+            ),
+          if (_needs.contains('plate'))
+            _card(
+              key: 'plate',
+              icon: Icons.pin,
+              title: 'Plate number',
+              help: 'The plate of the motorcycle or vehicle you drive.',
+              children: [
+                TextField(
+                  controller: _plate,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(labelText: 'Plate number'),
+                ),
+                const SizedBox(height: 10),
+                FilledButton(
+                  onPressed: busy
+                      ? null
+                      : () => _run('plate', () => Auth.setPlate(_plate.text)),
+                  child: const Text('Save plate'),
+                ),
+              ],
+            ),
+          if (_needs.contains('selfie'))
+            _card(
+              key: 'selfie',
+              icon: Icons.face,
+              title: 'Selfie',
+              help: 'Face the camera in good light. No hat or sunglasses.',
+              children: [
+                FilledButton.icon(
+                  onPressed: busy
+                      ? null
+                      : () => _photo('selfie', ImageSource.camera),
+                  icon: const Icon(Icons.photo_camera),
+                  label: const Text('Take a selfie'),
+                ),
+              ],
+            ),
+          if (_needs.contains('license'))
+            _card(
+              key: 'license',
+              icon: Icons.badge,
+              title: "Driver's license",
+              help: 'A clear photo of the front of your valid license. All the words must be readable.',
+              children: [
+                FilledButton.icon(
+                  onPressed: busy
+                      ? null
+                      : () => _photo('license', ImageSource.camera),
+                  icon: const Icon(Icons.photo_camera),
+                  label: const Text('Take a photo'),
+                ),
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () => _photo('license', ImageSource.gallery),
+                  child: const Text('Choose from my photos'),
+                ),
+              ],
+            ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(_error!, style: const TextStyle(color: Brand.accent)),
+            ),
+        ],
+      ),
+    );
+  }
+}

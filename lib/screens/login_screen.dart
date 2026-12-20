@@ -90,6 +90,14 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
+  /// Philippine mobile: 09171234567, +639171234567 or 639171234567.
+  String? _phoneCheck(String? v) {
+    final d = (v ?? '').replaceAll(RegExp(r'[\s\-()]'), '');
+    return RegExp(r'^(09|\+639|639)\d{9}$').hasMatch(d)
+        ? null
+        : 'Enter a mobile number like 09171234567';
+  }
+
   String? _required(String? v) =>
       v == null || v.trim().isEmpty ? 'Required' : null;
 
@@ -145,20 +153,24 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            if (_registering && widget.role == Role.driver) ...[
+            if (_registering) ...[
               TextFormField(
                 controller: _phone,
                 keyboardType: TextInputType.phone,
-                validator: _required,
-                decoration: const InputDecoration(labelText: 'Mobile number'),
+                validator: _phoneCheck,
+                decoration: const InputDecoration(
+                  labelText: 'Mobile number',
+                  hintText: '09171234567',
+                ),
               ),
               const SizedBox(height: 12),
+            ],
+            if (_registering && widget.role == Role.driver) ...[
               TextFormField(
                 controller: _plate,
                 textCapitalization: TextCapitalization.characters,
-                decoration: const InputDecoration(
-                  labelText: 'Plate number (optional)',
-                ),
+                validator: _required,
+                decoration: const InputDecoration(labelText: 'Plate number'),
               ),
               const SizedBox(height: 12),
             ],
@@ -177,6 +189,16 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
             ),
+            if (_registering && isOnline)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  widget.role == Role.driver
+                      ? 'Next, you will take a selfie and a photo of your valid driver\'s license.'
+                      : 'Next, you will take a quick selfie so riders know who they are picking up.',
+                  style: const TextStyle(color: Brand.muted),
+                ),
+              ),
             if (_message != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),

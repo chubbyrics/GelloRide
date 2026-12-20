@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
-import { AppModule } from './app.module';
+import { AppModule, configureApp } from './app.module';
+import { ChatService } from './chat';
 import { poolDb } from './db';
 import { migrate, seedAdmin } from './migrate';
 
@@ -28,7 +29,11 @@ async function main() {
   if (process.env.DEMO_PAYMENTS === 'true' && !process.env.PAYMONGO_SECRET_KEY) {
     console.warn('DEMO PAYMENTS ARE ON: bookings can be marked paid with no money. Testing only.');
   }
+  configureApp(app);
   app.enableCors({ origin: process.env.CORS_ORIGIN?.split(',') ?? false });
+  // Clean up chats of finished trips every 10 minutes, as a safety net.
+  const chat = app.get(ChatService);
+  setInterval(() => chat.purge().catch(() => undefined), 10 * 60 * 1000).unref();
   await app.listen(Number(process.env.PORT ?? 3000), '0.0.0.0');
 }
 main().catch((e) => {

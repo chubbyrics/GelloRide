@@ -47,7 +47,7 @@ List<LatLng> _line(List<dynamic> coordinates) => [
     LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()),
 ];
 
-Future<List<Place>> _googleSearch(String query) async {
+Future<List<Place>> _googleSearch(String query, LatLng? near) async {
   final data = await _google(
     'https://places.googleapis.com/v1/places:searchText',
     'places.displayName,places.formattedAddress,places.location',
@@ -55,12 +55,16 @@ Future<List<Place>> _googleSearch(String query) async {
       'textQuery': query,
       'regionCode': 'PH',
       'pageSize': 6,
-      'locationBias': {
-        'rectangle': {
-          'low': _latLng(const LatLng(9.9, 124.7)),
-          'high': _latLng(const LatLng(10.65, 125.4)),
-        },
-      },
+      'locationBias': near != null
+          ? {
+              'circle': {'center': _latLng(near), 'radius': 30000.0},
+            }
+          : {
+              'rectangle': {
+                'low': _latLng(const LatLng(9.9, 124.7)),
+                'high': _latLng(const LatLng(10.65, 125.4)),
+              },
+            },
     },
   );
   return [
@@ -106,9 +110,15 @@ Future<RouteInfo> _googleRoute(LatLng from, LatLng to) async {
 }
 
 class Place {
-  const Place(this.name, this.point);
+  const Place(this.name, this.point, {this.kind = 'map', this.note = ''});
   final String name;
   final LatLng point;
+
+  /// Where it came from: saved (our list), recent, map (search), gps or pin.
+  final String kind;
+
+  /// A short second line, such as the barangay or the distance.
+  final String note;
 }
 
 class RouteInfo {
@@ -127,27 +137,89 @@ class RouteInfo {
 /// About 25 km/h average in town.
 double roughMinutes(double km) => km / 25 * 60;
 
-Future<List<Place>> searchPlaces(String query) async {
-  if (useGoogleMaps) return _googleSearch(query);
+/// Search on the map service. [near] (the customer's GPS) puts nearby places first.
+Future<List<Place>> searchPlaces(String query, {LatLng? near}) async {
+  if (useGoogleMaps) return _googleSearch(query, near);
+  final c = near ?? const LatLng(10.28, 125.05); // middle of Southern Leyte
+  final span = near != null ? 0.35 : 0.65;
   final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
     'q': query,
     'format': 'jsonv2',
-    'limit': '6',
+    'limit': '8',
     'countrycodes': 'ph',
-    'viewbox': '124.7,10.65,125.4,9.9', // prefer Southern Leyte
+    'addressdetails': '1',
+    'viewbox':
+        '${c.longitude - span},${c.latitude + span},${c.longitude + span},${c.latitude - span}',
   });
   final res = await http.get(uri, headers: _headers).timeout(_timeout);
   if (res.statusCode != 200) throw Exception('Search failed');
   return [
     for (final r in jsonDecode(res.body) as List)
       Place(
-        r['display_name'] as String,
+        _shortName(r as Map<String, dynamic>),
         LatLng(
           double.parse(r['lat'] as String),
           double.parse(r['lon'] as String),
         ),
+        note: _area(r['address']),
       ),
   ];
+}
+
+String _area(Object? address) {
+  if (address is! Map) return '';
+  final parts = <String>[];
+  for (final k in const [
+    'suburb',
+    'neighbourhood',
+    'village',
+    'hamlet',
+    'city_district',
+    'city',
+    'town',
+    'municipality',
+    'county',
+  ]) {
+    final v = address[k];
+    if (v is String && v.isNotEmpty && !parts.contains(v)) parts.add(v);
+    if (parts.length == 2) break;
+  }
+  return parts.join(', ');
+}
+
+/// "Maasin City Hall" instead of the long address Nominatim sends back.
+String _shortName(Map<String, dynamic> r) {
+  final name = r['name'];
+  if (name is String && name.isNotEmpty) return name;
+  final address = r['address'];
+  if (address is Map) {
+    final road = address['road'] ?? address['pedestrian'] ?? address['path'];
+    final area = _area(address);
+    if (road is String && road.isNotEmpty) {
+      return area.isEmpty ? road : '$road, $area';
+    }
+    if (area.isNotEmpty) return area;
+  }
+  return (r['display_name'] as String).split(',').take(3).join(',').trim();
+}
+
+/// A readable name for a spot picked on the map or by GPS.
+Future<String> reverseName(LatLng p) async {
+  try {
+    final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
+      'format': 'jsonv2',
+      'lat': '${p.latitude}',
+      'lon': '${p.longitude}',
+      'zoom': '18',
+      'addressdetails': '1',
+    });
+    final res = await http.get(uri, headers: _headers).timeout(_timeout);
+    if (res.statusCode == 200) {
+      final j = jsonDecode(res.body) as Map<String, dynamic>;
+      if (j['error'] == null) return _shortName(j);
+    }
+  } catch (_) {}
+  return 'Pinned location';
 }
 
 /// Road route. Falls back to a rough straight-line guess if the server fails.
@@ -195,4 +267,44 @@ Future<String?> locationProblem() async {
     return 'Please allow location access for GelloRide in your settings.';
   }
   return null;
+}
+
+/// Middle of Maasin City, where the map starts when nothing else is known.
+const defaultCenter = LatLng(10.1335, 124.8449);
+
+/// The phone's GPS position, or null when it cannot be read (no permission,
+/// GPS off, no signal). Falls back to the last position the phone knew.
+Future<LatLng?> currentPoint({
+  Duration limit = const Duration(seconds: 15),
+}) async {
+  if (await locationProblem() != null) return null;
+  try {
+    final p = await Geolocator.getCurrentPosition(
+      locationSettings: LocationSettings(
+        accuracy: LocationAccuracy.high,
+        timeLimit: limit,
+      ),
+    );
+    return LatLng(p.latitude, p.longitude);
+  } catch (_) {
+    try {
+      final last = await Geolocator.getLastKnownPosition();
+      return last == null ? null : LatLng(last.latitude, last.longitude);
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// The phone's position as a named place ("Purok 3, Tunga-tunga, Maasin").
+Future<Place?> myLocationPlace() async {
+  final point = await currentPoint();
+  if (point == null) return null;
+  final name = await reverseName(point);
+  return Place(
+    name == 'Pinned location' ? 'My current location' : name,
+    point,
+    kind: 'gps',
+    note: 'My current location',
+  );
 }
