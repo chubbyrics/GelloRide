@@ -8,6 +8,7 @@ import '../core/booking.dart';
 import '../core/meter.dart';
 import '../core/theme.dart';
 import '../services/api.dart';
+import '../services/auth.dart';
 import '../services/bookings.dart';
 import '../services/geo.dart';
 import '../services/tracking.dart';
