@@ -85,21 +85,23 @@ class WelcomeScreen extends StatelessWidget {
             FilledButton.icon(
               onPressed: () => _open(context, Role.customer),
               icon: const Icon(Icons.mail_outline),
-              label: const Text('Continue with email'),
+              label: const Text('Log in with email'),
             ),
-            TextButton(
+            const SizedBox(height: 12),
+            OutlinedButton(
               onPressed: () => _open(context, Role.customer, register: true),
-              child: const Text('New here? Create an account'),
+              child: const Text('Create a passenger account'),
             ),
-            const SizedBox(height: 16),
-            Wrap(
-              alignment: WrapAlignment.center,
-              children: [
-                TextButton(
-                  onPressed: () => _open(context, Role.driver),
-                  child: const Text('Driver login'),
+            const SizedBox(height: 28),
+            // Riders have their own door. Passengers never see rider forms.
+            Center(
+              child: TextButton(
+                onPressed: () => _open(context, Role.driver),
+                child: const Text(
+                  'Are you a rider? Log in here',
+                  style: TextStyle(color: Brand.muted),
                 ),
-              ],
+              ),
             ),
           ],
         ),

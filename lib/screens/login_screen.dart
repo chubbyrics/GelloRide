@@ -130,11 +130,11 @@ class _LoginScreenState extends State<LoginScreen> {
             Text(
               _registering
                   ? (widget.role == Role.driver
-                        ? 'Apply as a driver'
-                        : 'Create your account')
+                        ? 'Create a rider account'
+                        : 'Create your passenger account')
                   : _isCustomer
                   ? 'Log in with email'
-                  : '${widget.role.label} login',
+                  : 'Rider login',
               style: const TextStyle(
                 fontSize: 28,
                 fontWeight: FontWeight.w800,
@@ -266,7 +266,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   _registering
                       ? 'I already have an account'
                       : widget.role == Role.driver
-                      ? 'New driver? Apply here'
+                      ? 'New rider? Create a rider account'
                       : 'New here? Create an account',
                 ),
               ),

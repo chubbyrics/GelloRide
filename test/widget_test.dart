@@ -131,8 +131,8 @@ void main() {
     await tester.pumpWidget(const GelloRideApp());
     await tester.pumpAndSettle();
     expect(find.text('Continue with Google'), findsOneWidget);
-    expect(find.text('Continue with email'), findsOneWidget);
-    expect(find.text('Driver login'), findsOneWidget);
+    expect(find.text('Log in with email'), findsOneWidget);
+    expect(find.text('Are you a rider? Log in here'), findsOneWidget);
     expect(find.text('Admin login'), findsNothing);
   });
 
@@ -210,7 +210,7 @@ void main() {
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
     expect(find.text('Loading...'), findsOneWidget);
     await tester.pumpAndSettle();
-    expect(find.text('Continue with email'), findsOneWidget);
+    expect(find.text('Log in with email'), findsOneWidget);
   });
 
   testWidgets('first launch shows three intro slides, then login', (
@@ -233,7 +233,7 @@ void main() {
     await tester.tap(find.text('Get started'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
-    expect(find.text('Continue with email'), findsOneWidget);
+    expect(find.text('Log in with email'), findsOneWidget);
   });
 
   testWidgets('create an account opens the sign-up form', (tester) async {
@@ -242,7 +242,7 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(const GelloRideApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('New here? Create an account'));
+    await tester.tap(find.text('Create a passenger account'));
     await tester.pumpAndSettle();
     expect(find.text('Sign up'), findsWidgets);
   });
