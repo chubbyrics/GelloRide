@@ -10,6 +10,9 @@ import { PlacesController, PlacesService } from './places';
 import { PhotosController, PhotosService } from './photos';
 import { PaymentsController, PaymentsService } from './payments';
 import { AuthGuard, Config, Public } from './security';
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import { AdminLogInterceptor, AdminSafetyController, SafetyController, SafetyService } from './safety';
+import { PagesController } from './pages';
 
 const page = (title: string, text: string) =>
   `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head><body style="font-family:sans-serif;text-align:center;padding:48px 20px;color:#34495F;background:#F4F5EE"><h1>${title}</h1><p>${text}</p></body></html>`;
@@ -38,11 +41,13 @@ export class AppModule {
   static register(db: Db, config: Config): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, AuthController, BookingsController, DriverController, PaymentsController, AdminController, PhotosController, ChatController, PlacesController],
+      controllers: [HealthController, AuthController, BookingsController, DriverController, PaymentsController, AdminController, PhotosController, ChatController, PlacesController, SafetyController, AdminSafetyController, PagesController],
       providers: [
         { provide: 'DB', useValue: db },
         { provide: 'CONFIG', useValue: config },
         { provide: APP_GUARD, useClass: AuthGuard },
+        { provide: APP_INTERCEPTOR, useClass: AdminLogInterceptor },
+        SafetyService,
         AuthService,
         BookingsService,
         DriverService,

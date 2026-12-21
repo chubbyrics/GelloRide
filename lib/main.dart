@@ -1,10 +1,23 @@
+import 'dart:ui';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'core/theme.dart';
 import 'screens/auth_gate.dart';
+import 'services/safety.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // Crashes and errors go to the admin website (Security tab) when online.
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    Safety.reportError(details.exception, details.stack);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    Safety.reportError(error, stack);
+    return true;
+  };
   runApp(const GelloRideApp());
 }
 

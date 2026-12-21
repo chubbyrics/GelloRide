@@ -69,6 +69,7 @@ class Api {
       'POST' => http.post(uri, headers: headers, body: encoded),
       'PUT' => http.put(uri, headers: headers, body: encoded),
       'PATCH' => http.patch(uri, headers: headers, body: encoded),
+      'DELETE' => http.delete(uri, headers: headers, body: encoded),
       _ => throw ArgumentError('Unknown method $method'),
     };
     final http.Response res;

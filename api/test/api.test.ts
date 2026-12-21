@@ -8,6 +8,7 @@ import { AppModule, configureApp } from '../src/app.module';
 import { Db } from '../src/db';
 import { migrate, seedAdmin } from '../src/migrate';
 import { fareFor } from '../src/rates';
+import { codeAt } from '../src/totp';
 
 const WH = 'whsec_test';
 const config: any = { jwtSecret: 'x'.repeat(40), paymongoWebhookSecret: WH, publicUrl: 'http://x' };
@@ -399,7 +400,8 @@ describe('GelloRide API on Postgres', () => {
     assert.equal((await call('POST', '/auth/login', { email: 'fc@x.ph', password: 'password1' })).status, 201);
     assert.equal((await call('PATCH', `/admin/users/${fc}`, { blocked: true }, admin)).status, 200);
     assert.equal((await call('POST', '/auth/login', { email: 'fc@x.ph', password: 'password1' })).status, 401);
-    assert.equal((await call('DELETE', `/admin/users/${fc}`, undefined, admin)).status, 400);
+    assert.equal((await call('DELETE', `/admin/users/${fc}`, undefined, admin)).json.erased, true, 'bookings stay, the person is erased');
+    assert.equal(((await lite.query('SELECT full_name, email FROM users WHERE id = $1', [fc])).rows[0] as any).full_name, 'Deleted user');
     const empty = (await call('POST', '/admin/users', { role: 'customer', name: 'Empty', email: 'e@x.ph', phone: '09175553333', password: 'password1' }, admin)).json.id;
     assert.equal((await call('DELETE', `/admin/users/${empty}`, undefined, admin)).status, 200);
 
@@ -410,5 +412,71 @@ describe('GelloRide API on Postgres', () => {
     assert.equal(row.cancelled_by, 'customer');
     const b2 = (await call('POST', '/bookings', { service: 'sakay', km: 3, pickup, drop }, other)).json;
     assert.equal((await call('POST', `/admin/bookings/${b2.id}/cancel`, undefined, admin)).status, 201);
+  });
+
+  it('keeps trips safe: SOS, share link, report, no double booking', async () => {
+    const key = 'abc-123';
+    const b1 = await call('POST', '/bookings', { service: 'sakay', km: 3, pickup, drop, idempotencyKey: key }, other);
+    const b2 = await call('POST', '/bookings', { service: 'sakay', km: 3, pickup, drop, idempotencyKey: key }, other);
+    assert.equal(b1.json.id, b2.json.id, 'same request, same booking');
+    const id = b1.json.id;
+    assert.equal((await call('POST', '/sos', { bookingId: id, lat: 10.13, lng: 124.84 }, other)).status, 201);
+    assert.equal((await call('POST', `/bookings/${id}/share`, undefined, cust)).status, 404, 'not your trip');
+    const link = (await call('POST', `/bookings/${id}/share`, undefined, other)).json.url as string;
+    const token = link.split('/t/')[1];
+    const pub = (await call('GET', `/public/trip/${token}`)).json;
+    assert.equal(pub.live, false);
+    assert.equal(pub.rider, null);
+    assert.equal((await call('GET', '/public/trip/nope-not-a-real-token')).status, 404);
+    assert.equal((await fetch(`${base}/t/${token}`)).status, 200);
+    assert.equal((await call('POST', `/bookings/${id}/report`, { kind: 'fare', message: 'Asked for more' }, other)).status, 201);
+    assert.equal((await call('POST', `/bookings/${id}/report`, { kind: 'bogus' }, other)).status, 400);
+    const ov = (await call('GET', '/admin/safety', undefined, admin)).json;
+    assert.equal(ov.sos.length, 1);
+    assert.equal(ov.reports.length, 1);
+    await call('POST', `/bookings/${id}/cancel`, undefined, other);
+    assert.equal((await call('POST', `/bookings/${id}/share`, undefined, other)).status, 400, 'ended trips cannot be shared');
+    assert.equal((await call('POST', '/diagnostics', { message: 'boom', platform: 'android' })).status, 201);
+  });
+
+  it('erases an account for real, from the app and from the web page', async () => {
+    const t = (await call('POST', '/auth/register', { email: 'del@x.ph', name: 'Del', password: 'password1', acceptTerms: true, phone: '09175554444' })).json.token;
+    await photo('selfie', t);
+    assert.equal((await call('DELETE', '/me', { confirm: 'nope', password: 'password1' }, t)).status, 400);
+    assert.equal((await call('DELETE', '/me', { confirm: 'DELETE', password: 'wrong' }, t)).status, 401);
+    assert.equal((await call('DELETE', '/me', { confirm: 'DELETE', password: 'password1' }, t)).status, 200);
+    assert.equal((await call('GET', '/me', undefined, t)).status, 401, 'old sign-in no longer works');
+    const left = (await lite.query("SELECT count(*)::int AS n FROM users u JOIN user_photos p ON p.user_id = u.id WHERE u.full_name = 'Deleted user' AND u.email LIKE 'deleted-%'")).rows[0] as any;
+    assert.equal(left.n, 0, 'photos are gone');
+    assert.equal((await call('POST', '/auth/login', { email: 'del@x.ph', password: 'password1' })).status, 401);
+
+    await call('POST', '/auth/register', { email: 'web@x.ph', name: 'Web', password: 'password1', acceptTerms: true, phone: '09175556666' });
+    assert.equal((await call('POST', '/public/delete-account', { email: 'web@x.ph', password: 'bad' })).status, 401);
+    assert.equal((await call('POST', '/public/delete-account', { email: 'web@x.ph', password: 'password1' })).status, 201);
+    assert.equal((await call('POST', '/public/deletion-request', { email: 'google@x.ph' })).status, 201);
+    assert.equal((await call('GET', '/admin/safety', undefined, admin)).json.deletions.length, 1);
+    for (const path of ['/privacy', '/terms', '/delete-account']) assert.equal((await fetch(base + path)).status, 200);
+  });
+
+  it('has staff and super admins, 2-step sign-in and an action log', async () => {
+    const made = await call('POST', '/admin/admins', { name: 'Helper', email: 'staff@x.ph', password: 'staffpassword12' }, admin);
+    assert.equal(made.status, 201);
+    assert.equal((await call('POST', '/admin/admins', { name: 'W', email: 'w@x.ph', password: 'short' }, admin)).status, 400);
+    const staff = (await call('POST', '/auth/login', { email: 'staff@x.ph', password: 'staffpassword12', app: 'admin' })).json.token;
+    assert.equal((await call('GET', '/admin/sales', undefined, staff)).status, 200, 'staff can look');
+    assert.equal((await call('POST', '/admin/users', { role: 'customer', name: 'N', email: 'nn@x.ph', phone: '09175557777', password: 'password1' }, staff)).status, 403);
+    assert.equal((await call('GET', '/admin/logs', undefined, staff)).status, 403);
+    // 2-step sign-in
+    const setup = (await call('POST', '/admin/mfa/setup', undefined, staff)).json;
+    assert.equal((await call('POST', '/admin/mfa/enable', { code: '000000' }, staff)).status, 400);
+    assert.equal((await call('POST', '/admin/mfa/enable', { code: codeAt(setup.secret) }, staff)).status, 201);
+    const noCode = await call('POST', '/auth/login', { email: 'staff@x.ph', password: 'staffpassword12', app: 'admin' });
+    assert.equal(noCode.status, 401);
+    assert.equal(noCode.json.mfa, true);
+    assert.equal((await call('POST', '/auth/login', { email: 'staff@x.ph', password: 'staffpassword12', app: 'admin', otp: '111111' })).status, 401);
+    assert.equal((await call('POST', '/auth/login', { email: 'staff@x.ph', password: 'staffpassword12', app: 'admin', otp: codeAt(setup.secret) })).status, 201);
+    const logs = (await call('GET', '/admin/logs', undefined, admin)).json;
+    assert.ok(logs.some((l: any) => l.action.startsWith('POST /admin/admins')));
+    assert.ok(!JSON.stringify(logs).includes('staffpassword12'), 'passwords never reach the log');
   });
 });

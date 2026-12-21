@@ -1,7 +1,7 @@
 name: gelloride
 description: GelloRide - local ride, pabili and padala for Southern Leyte.
 publish_to: none
-version: 0.10.0+15
+version: 0.11.0+16
 
 environment:
   sdk: ^3.6.0
@@ -20,6 +20,7 @@ dependencies:
   url_launcher: ^6.3.0
   image_picker: ^1.1.2
   flutter_local_notifications: ^19.0.0
+  share_plus: ^10.1.4
 
 dev_dependencies:
   flutter_test:

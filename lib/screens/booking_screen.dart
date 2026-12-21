@@ -319,6 +319,11 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
   final _details = TextEditingController();
   bool _busy = false;
 
+  /// One key per screen: a double tap or a retry after a bad connection never
+  /// makes two bookings.
+  late final String _attempt =
+      '${widget.session.id}-${DateTime.now().microsecondsSinceEpoch}';
+
   @override
   void initState() {
     super.initState();
@@ -369,7 +374,7 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
       );
     }
     try {
-      final id = await Bookings.create(booking);
+      final id = await Bookings.create(booking, key: _attempt);
       if (Payments.isOnlineMethod(booking.payment)) {
         final problem = await Payments.pay(id, booking.payment);
         if (problem != null && mounted) {

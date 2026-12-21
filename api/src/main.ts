@@ -21,6 +21,7 @@ async function main() {
       paymongoSecret: process.env.PAYMONGO_SECRET_KEY,
       paymongoWebhookSecret: process.env.PAYMONGO_WEBHOOK_SECRET,
       demoPayments: process.env.DEMO_PAYMENTS === 'true',
+      cashOnly: process.env.CASH_ONLY === 'true',
       // Render fills RENDER_EXTERNAL_URL with the service's own address.
       publicUrl: (process.env.PUBLIC_URL ?? process.env.RENDER_EXTERNAL_URL ?? 'http://localhost:3000').replace(/\/+$/, ''),
     }),

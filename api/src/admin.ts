@@ -2,14 +2,15 @@ import { BadRequestException, Body, ConflictException, Controller, Delete, Get, 
 import * as bcrypt from 'bcryptjs';
 import { phoneOf, plateOf, text } from './auth';
 import { Db } from './db';
-import { Roles, UUID } from './security';
+import { Roles, Super, UUID } from './security';
+import { SafetyService } from './safety';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TZ = 'Asia/Manila';
 
 @Injectable()
 export class AdminService {
-  constructor(@Inject('DB') private readonly db: Db) {}
+  constructor(@Inject('DB') private readonly db: Db, private readonly safety: SafetyService) {}
 
   async stats() {
     const q = async (sql: string) => (await this.db.query(sql)).rows;
@@ -211,7 +212,13 @@ export class AdminService {
     const u = (await this.db.query('SELECT role FROM users WHERE id = $1', [id])).rows[0];
     if (!u || u.role === 'admin') throw new NotFoundException('User not found.');
     const n = (await this.db.query('SELECT count(*)::int AS n FROM bookings WHERE customer_id = $1 OR driver_id = $1', [id])).rows[0].n;
-    if (n > 0) throw new BadRequestException('This person has bookings, so they cannot be deleted. Block the account instead.');
+    if (n > 0) {
+      // Trip and fare records stay for the books, but the person's data is erased.
+      const open = await this.db.query("SELECT 1 FROM bookings WHERE (customer_id = $1 OR driver_id = $1) AND status IN ('pending','accepted','arrived','ongoing') LIMIT 1", [id]);
+      if (open.rows.length) throw new BadRequestException('This person has an open trip. Cancel it first.');
+      await this.safety.erase(id);
+      return { id, erased: true };
+    }
     await this.db.query('DELETE FROM users WHERE id = $1', [id]);
     return { id };
   }
@@ -281,9 +288,9 @@ export class AdminController {
   @Get('sales') sales(@Query('days') days?: string) { return this.s.sales(days); }
   @Get('monitoring') monitoring() { return this.s.monitoring(); }
   @Get('users') users(@Query('role') role?: string, @Query('q') q?: string) { return this.s.users(role, q); }
-  @Post('users') createUser(@Body() b: any) { return this.s.createUser(b ?? {}); }
-  @Patch('users/:id') updateUser(@Param('id') id: string, @Body() b: any) { return this.s.updateUser(id, b ?? {}); }
-  @Delete('users/:id') deleteUser(@Param('id') id: string) { return this.s.deleteUser(id); }
+  @Super() @Post('users') createUser(@Body() b: any) { return this.s.createUser(b ?? {}); }
+  @Super() @Patch('users/:id') updateUser(@Param('id') id: string, @Body() b: any) { return this.s.updateUser(id, b ?? {}); }
+  @Super() @Delete('users/:id') deleteUser(@Param('id') id: string) { return this.s.deleteUser(id); }
   @Post('bookings/:id/cancel') cancelBooking(@Param('id') id: string) { return this.s.cancelBooking(id); }
   @Get('bookings') bookings(@Query('flag') flag?: string) { return this.s.bookings(flag); }
   @Post('bookings/:id/refunded') refunded(@Param('id') id: string) { return this.s.markRefunded(id); }

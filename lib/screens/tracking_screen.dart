@@ -3,7 +3,6 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../core/booking.dart';
 import '../core/config.dart';
@@ -21,6 +20,7 @@ import 'auth_gate.dart';
 import 'chat_screen.dart';
 import 'edit_booking_screen.dart';
 import 'rate_dialog.dart';
+import 'safety_sheets.dart';
 
 final _never = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -311,27 +311,6 @@ class _TrackingScreenState extends State<TrackingScreen> {
   bool get _unread =>
       (_b.lastMsgId ?? 0) > _seenMsg && _b.lastMsgSender != _b.customerId;
 
-  Future<void> _emergency() async {
-    final call = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Call 911?'),
-        content: const Text('Use this only in an emergency.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Call 911'),
-          ),
-        ],
-      ),
-    );
-    if (call == true) await launchUrl(Uri.parse('tel:911'));
-  }
-
   Future<void> _refreshBooking() async {
     if (isOnline) {
       final fresh = await Bookings.get(_b.id);
@@ -579,6 +558,18 @@ class _TrackingScreenState extends State<TrackingScreen> {
           ),
         ),
       ),
+      if (_ended)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: OutlinedButton.icon(
+            onPressed: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(builder: (_) => ReceiptScreen(booking: _b)),
+            ),
+            icon: const Icon(Icons.receipt_long),
+            label: const Text('View receipt'),
+          ),
+        ),
       if (_state == 'completed' && _b.rating == null && isOnline)
         Padding(
           padding: const EdgeInsets.only(top: 8),
@@ -663,8 +654,8 @@ class _TrackingScreenState extends State<TrackingScreen> {
                             backgroundColor: Brand.accent,
                             foregroundColor: Colors.white,
                           ),
-                          tooltip: 'Emergency (911)',
-                          onPressed: _emergency,
+                          tooltip: 'Safety (SOS)',
+                          onPressed: () => showSafetyMenu(context, booking: _b),
                           icon: const Icon(Icons.sos),
                         ),
                         const SizedBox(width: 8),

@@ -16,6 +16,7 @@ import '../widgets/person_photo.dart';
 import '../widgets/ride_map.dart';
 import 'auth_gate.dart';
 import 'chat_screen.dart';
+import 'safety_sheets.dart';
 import 'tracking_screen.dart' show MeterBar;
 
 /// The rider's navigation screen: live position, a guide line to the pickup
@@ -371,6 +372,17 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
                               tooltip: 'Back',
                               onPressed: () => Navigator.pop(context),
                               icon: const Icon(Icons.arrow_back),
+                            ),
+                            const SizedBox(width: 10),
+                            IconButton.filled(
+                              style: IconButton.styleFrom(
+                                backgroundColor: Brand.accent,
+                                foregroundColor: Colors.white,
+                              ),
+                              tooltip: 'Safety (SOS)',
+                              onPressed: () =>
+                                  showSafetyMenu(context, booking: _b),
+                              icon: const Icon(Icons.sos),
                             ),
                             const SizedBox(width: 10),
                             Expanded(

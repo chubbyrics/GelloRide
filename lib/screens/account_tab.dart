@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/config.dart';
 import '../core/theme.dart';
 import '../services/api.dart';
 import '../services/auth.dart';
 import '../services/payments.dart';
+import '../services/safety.dart';
 import 'auth_gate.dart';
 import 'meter_screen.dart';
 import 'payments.dart';
@@ -64,6 +66,65 @@ class _AccountTabState extends State<AccountTab> {
       _error = 'The camera could not open. Check its permission.';
     }
     if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _delete() async {
+    final password = TextEditingController();
+    final confirm = TextEditingController();
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Delete your account?'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'This removes your name, contact details, photos, documents, messages and location history for good. '
+                'Trip and fare records stay, without your name or contact. It cannot be undone.',
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: password,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Password',
+                  helperText: 'Signed in with Google? Leave this empty.',
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: confirm,
+                decoration: const InputDecoration(labelText: 'Type DELETE'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Keep my account'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(c, confirm.text.trim() == 'DELETE'),
+            child: const Text('Delete', style: TextStyle(color: Brand.accent)),
+          ),
+        ],
+      ),
+    );
+    final pw = password.text;
+    password.dispose();
+    confirm.dispose();
+    if (go != true || !mounted) return;
+    try {
+      await Safety.deleteAccount(pw);
+      if (mounted) restart(context);
+    } on ApiError catch (e) {
+      if (mounted) toast(context, e.message);
+    } catch (_) {
+      if (mounted) toast(context, 'Could not delete. Check your internet.');
+    }
   }
 
   Widget _avatar() {
@@ -217,12 +278,31 @@ class _AccountTabState extends State<AccountTab> {
             ),
           ),
         ),
+        if (isOnline)
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.privacy_tip, color: Brand.blue),
+              title: const Text('Privacy Policy'),
+              trailing: const Icon(Icons.open_in_new),
+              onTap: () => launchUrl(
+                Uri.parse('$apiUrl/privacy'),
+                mode: LaunchMode.externalApplication,
+              ),
+            ),
+          ),
         const SizedBox(height: 12),
         OutlinedButton.icon(
           onPressed: () => signOut(context),
           icon: const Icon(Icons.logout),
           label: const Text('Log out'),
         ),
+        if (isOnline && _s.role != Role.admin)
+          TextButton.icon(
+            onPressed: _delete,
+            style: TextButton.styleFrom(foregroundColor: Brand.accent),
+            icon: const Icon(Icons.delete_forever),
+            label: const Text('Delete my account'),
+          ),
       ],
     );
   }

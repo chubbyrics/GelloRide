@@ -58,6 +58,8 @@ label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
 .row select{width:auto}
 .muted{color:var(--muted)}
 .hide{display:none!important}
+body.staff .superonly{display:none!important}
+.sos{background:#fde3dc;border:1px solid var(--accent)}
 </style>
 </head>
 <body>
@@ -71,6 +73,7 @@ label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
     <input id="email" type="email" autocomplete="username" required>
     <label for="password">Password</label>
     <input id="password" type="password" autocomplete="current-password" required>
+    <div id="otpBox" class="hide"><label for="otp">6-digit code from your authenticator app</label><input id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div>
     <div class="msg" id="loginMsg" role="alert"></div>
     <button class="btn" style="width:100%;margin-top:8px" id="loginBtn">Log in</button>
   </form>
@@ -85,6 +88,8 @@ label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
       <button data-tab="drivers">Drivers</button>
       <button data-tab="customers">Customers</button>
       <button data-tab="bookings">Bookings</button>
+      <button data-tab="safety">Safety</button>
+      <button data-tab="security">Security</button>
       <button data-tab="places">Places</button>
     </nav>
     <button class="btn ghost" id="logout">Log out</button>
@@ -96,6 +101,8 @@ label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
     <section id="drivers" class="hide"></section>
     <section id="customers" class="hide"></section>
     <section id="bookings" class="hide"></section>
+    <section id="safety" class="hide"></section>
+    <section id="security" class="hide"></section>
     <section id="places" class="hide"></section>
   </main>
 </div>
@@ -116,6 +123,7 @@ label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
 
   let base = (saved('gr_server') || window.GELLORIDE_API || '').replace(/\/+$/, '');
   let token = store.get('gr_token');
+  let level = store.get('gr_level') || 'super';
   let tab = 'dash';
   let bookingFilter = '';
   let timer = null;
@@ -148,7 +156,7 @@ label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
   function showMsg(text) { $('msg').textContent = text || ''; }
 
   function signOut() {
-    token = null; store.set('gr_token', null); clearInterval(timer);
+    token = null; store.set('gr_token', null); store.set('gr_level', null); clearInterval(timer);
     $('app').classList.add('hide'); $('login').classList.remove('hide');
   }
 
@@ -162,10 +170,14 @@ label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
     try {
       const res = await fetch(base + '/auth/login', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: $('email').value.trim(), password: $('password').value, app: 'admin' }),
+        body: JSON.stringify({ email: $('email').value.trim(), password: $('password').value, app: 'admin', otp: $('otp').value.trim() || undefined }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error((data && data.message) || 'Login failed.');
+      if (!res.ok) {
+        if (data && data.mfa) $('otpBox').classList.remove('hide');
+        throw new Error((data && data.message) || 'Login failed.');
+      }
+      level = (data.user && data.user.level) || 'super'; store.set('gr_level', level); $('otp').value = ''; $('otpBox').classList.add('hide');
       keep('gr_server', base);
       token = data.token; store.set('gr_token', token);
       $('password').value = '';
@@ -180,11 +192,12 @@ label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
     const t = e.target.closest('button'); if (!t) return;
     tab = t.dataset.tab;
     for (const b of $('tabs').children) b.classList.toggle('on', b === t);
-    for (const id of ['dash', 'monitor', 'drivers', 'customers', 'bookings', 'places']) $(id).classList.toggle('hide', id !== tab);
+    for (const id of ['dash', 'monitor', 'drivers', 'customers', 'bookings', 'safety', 'security', 'places']) $(id).classList.toggle('hide', id !== tab);
     refresh();
   });
 
   function start() {
+    document.body.classList.toggle('staff', level === 'staff');
     $('login').classList.add('hide'); $('app').classList.remove('hide');
     refresh(); clearInterval(timer); timer = setInterval(() => refresh(true), 15000);
   }
@@ -199,6 +212,8 @@ label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
       else if (tab === 'drivers') await renderDrivers();
       else if (tab === 'customers') await renderCustomers();
       else if (tab === 'places') await renderPlaces();
+      else if (tab === 'safety') await renderSafety();
+      else if (tab === 'security') await renderSecurity();
       else await renderBookings();
     } catch (err) { showMsg(err.message); }
   }
@@ -319,8 +334,74 @@ label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
           m.cancellers.map((c) => el('tr', {}, el('td', {}, c.full_name, c.blocked ? el('span', { class: 'pill bad', style: 'margin-left:6px' }, 'Blocked') : ''), el('td', {}, c.phone || ''),
             el('td', {}, String(c.bookings_30d)), el('td', {}, String(c.cancels_30d)), el('td', {}, String(c.after_accept)),
             el('td', {}, el('span', { class: 'pill bad' }, c.cancel_pct + '%')),
-            el('td', {}, el('button', { class: 'btn ghost ' + (c.blocked ? '' : 'danger'), onclick: () => setBlocked(c, !c.blocked) }, c.blocked ? 'Unblock' : 'Block')))),
+            el('td', {}, el('button', { class: 'btn ghost superonly ' + (c.blocked ? '' : 'danger'), onclick: () => setBlocked(c, !c.blocked) }, c.blocked ? 'Unblock' : 'Block')))),
           'No frequent cancellers.')));
+  }
+
+
+  const when = (t) => new Date(t).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' });
+  const KINDS = { safety: 'Safety concern', fare: 'Fare problem', behavior: 'Behavior', lost_item: 'Lost item', app: 'App problem', other: 'Other' };
+
+  async function renderSafety() {
+    const o = await api('GET', '/admin/safety');
+    const done = async (path) => { try { await api('POST', path); } catch (err) { showMsg(err.message); } refresh(); };
+    const table = (heads, rows, empty) => rows.length ? el('div', { class: 'scroll' }, el('table', {},
+      el('thead', {}, el('tr', {}, heads.map((h) => el('th', {}, h)))), el('tbody', {}, rows))) : el('p', { class: 'muted' }, empty);
+    $('safety').replaceChildren(
+      el('div', { class: 'card' + (o.sos.length ? ' sos' : ''), style: 'margin-bottom:16px' }, el('h3', {}, 'SOS alerts' + (o.sos.length ? ' (' + o.sos.length + ' open)' : '')),
+        table(['When', 'Who', 'Mobile', 'Where', ''], o.sos.map((x) => el('tr', {},
+          el('td', {}, when(x.created_at)), el('td', {}, (x.full_name || '') + ' (' + (x.role || '') + ')'), el('td', {}, x.phone || ''),
+          el('td', {}, x.lat == null ? 'No GPS' : el('a', { href: 'https://www.google.com/maps?q=' + x.lat + ',' + x.lng, target: '_blank', rel: 'noopener' }, 'Open map')),
+          el('td', {}, el('button', { class: 'btn ghost', onclick: () => done('/admin/safety/sos/' + x.id + '/handled') }, 'Mark handled')))), 'No open SOS alerts.')),
+      el('div', { class: 'card', style: 'margin-bottom:16px' }, el('h3', {}, 'Reported issues'),
+        table(['When', 'Who', 'Mobile', 'Type', 'Message', ''], o.reports.map((x) => el('tr', {},
+          el('td', {}, when(x.created_at)), el('td', {}, (x.full_name || '') + ' (' + (x.role || '') + ')'), el('td', {}, x.phone || ''),
+          el('td', {}, el('span', { class: 'pill bad' }, KINDS[x.kind] || x.kind)), el('td', {}, x.message || ''),
+          el('td', {}, el('button', { class: 'btn ghost', onclick: () => done('/admin/safety/reports/' + x.id + '/resolved') }, 'Resolved')))), 'No open reports.')),
+      el('div', { class: 'card' }, el('h3', {}, 'Account deletion requests'),
+        el('p', { class: 'muted', style: 'margin-top:0' }, 'For people who cannot log in. Deleting removes their personal data and closes the request.'),
+        table(['When', 'Email', ''], o.deletions.map((x) => el('tr', {}, el('td', {}, when(x.created_at)), el('td', {}, x.email),
+          el('td', {}, el('button', { class: 'btn ghost danger superonly', onclick: () => confirm('Erase the account for ' + x.email + '?') && done('/admin/safety/deletions/' + x.id + '/done') }, 'Delete account')))), 'No requests.')));
+  }
+
+  async function renderSecurity() {
+    const mfa = await api('GET', '/admin/mfa');
+    const kids = [];
+    kids.push(el('div', { class: 'card', style: 'margin-bottom:16px' }, el('h3', {}, '2-step sign-in'),
+      mfa.enabled ? el('p', {}, el('span', { class: 'pill ok' }, 'On'), ' Your account asks for a code from your authenticator app at every login.')
+        : el('div', {}, el('p', { class: 'muted', style: 'margin-top:0' }, 'Protect this account with a 6-digit code from Google Authenticator, Authy or similar.'),
+          el('button', { class: 'btn', id: 'mfaStart', onclick: async (e) => {
+            e.target.disabled = true;
+            try {
+              const r = await api('POST', '/admin/mfa/setup');
+              const code = el('input', { placeholder: '6-digit code', inputmode: 'numeric', maxlength: 6 });
+              $('mfaBox').replaceChildren(
+                el('p', {}, 'In your authenticator app choose "Enter a setup key" and type this key:'),
+                el('p', { style: 'font:700 18px monospace;word-break:break-all' }, r.secret),
+                el('p', { class: 'muted' }, 'Then type the code it shows:'), code,
+                el('button', { class: 'btn', onclick: async () => { try { await api('POST', '/admin/mfa/enable', { code: code.value }); refresh(); } catch (err) { showMsg(err.message); } } }, 'Turn on'));
+            } catch (err) { showMsg(err.message); e.target.disabled = false; }
+          } }, 'Set up 2-step sign-in'), el('div', { id: 'mfaBox' }))));
+    if (level === 'super') {
+      const [admins, logs, errors] = await Promise.all([api('GET', '/admin/admins'), api('GET', '/admin/logs'), api('GET', '/admin/errors')]);
+      const table = (heads, rows, empty) => rows.length ? el('div', { class: 'scroll' }, el('table', {},
+        el('thead', {}, el('tr', {}, heads.map((h) => el('th', {}, h)))), el('tbody', {}, rows))) : el('p', { class: 'muted' }, empty);
+      const act = async (m, path) => { try { await api(m, path); } catch (err) { showMsg(err.message); } refresh(); };
+      kids.push(el('div', { class: 'card', style: 'margin-bottom:16px' }, el('h3', {}, 'Admins'),
+        el('p', { class: 'muted', style: 'margin-top:0' }, 'Super admins manage people and see logs. Staff admins can look, approve riders, cancel bookings and handle safety reports.'),
+        el('div', { class: 'toolbar' }, el('button', { class: 'btn', onclick: () => formModal('Add a staff admin', [
+          { key: 'name', label: 'Full name' }, { key: 'email', label: 'Email', type: 'email' }, { key: 'password', label: 'Password (at least 12 characters)', type: 'password' }],
+          (b) => api('POST', '/admin/admins', b), 'Add') }, '+ Add staff admin')),
+        table(['Name', 'Email', 'Level', '2-step', ''], admins.map((a) => el('tr', {}, el('td', {}, a.full_name), el('td', {}, a.email), el('td', {}, a.admin_level),
+          el('td', {}, a.totp_enabled ? el('span', { class: 'pill ok' }, 'On') : el('span', { class: 'pill bad' }, 'Off')),
+          el('td', {}, el('div', { class: 'actions' },
+            a.totp_enabled ? el('button', { class: 'btn ghost', onclick: () => confirm('Turn off 2-step for ' + a.full_name + '? They must set it up again.') && act('POST', '/admin/admins/' + a.id + '/mfa-reset') }, 'Reset 2-step') : '',
+            a.admin_level === 'staff' ? el('button', { class: 'btn ghost danger', onclick: () => confirm('Remove ' + a.full_name + '?') && act('DELETE', '/admin/admins/' + a.id) }, 'Remove') : '')))), '')));
+      kids.push(el('div', { class: 'two' },
+        el('div', { class: 'card' }, el('h3', {}, 'Admin action log'), table(['When', 'Admin', 'Action'], logs.map((l) => el('tr', {}, el('td', {}, when(l.at)), el('td', {}, l.admin || ''), el('td', {}, l.action))), 'Nothing yet.')),
+        el('div', { class: 'card' }, el('h3', {}, 'App errors'), table(['When', 'App', 'Message'], errors.map((x) => el('tr', {}, el('td', {}, when(x.at)), el('td', {}, (x.platform || '') + ' ' + (x.version || '')), el('td', {}, x.message || ''))), 'No errors reported.'))));
+    }
+    $('security').replaceChildren(...kids);
   }
 
   let customerSearch = '';
@@ -332,12 +413,12 @@ label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
       el('td', {}, u.email || ''), el('td', {}, u.phone || ''), el('td', {}, String(u.bookings)), el('td', {}, String(u.cancels)),
       el('td', {}, u.has_selfie ? el('button', { class: 'btn ghost', style: 'padding:4px 8px', onclick: () => viewPhoto(u.id, 'selfie') }, 'Selfie') : el('span', { class: 'pill bad' }, 'No selfie')),
       el('td', {}, el('div', { class: 'actions' },
-        el('button', { class: 'btn ghost', onclick: () => editUser(u, false) }, 'Edit'),
-        el('button', { class: 'btn ghost', onclick: () => setBlocked(u, !u.blocked) }, u.blocked ? 'Unblock' : 'Block'),
-        el('button', { class: 'btn ghost danger', onclick: () => deleteUser(u) }, 'Delete')))));
+        el('button', { class: 'btn ghost superonly', onclick: () => editUser(u, false) }, 'Edit'),
+        el('button', { class: 'btn ghost superonly', onclick: () => setBlocked(u, !u.blocked) }, u.blocked ? 'Unblock' : 'Block'),
+        el('button', { class: 'btn ghost danger superonly', onclick: () => deleteUser(u) }, 'Delete')))));
     $('customers').replaceChildren(el('div', { class: 'card' },
       el('div', { class: 'toolbar' }, q, el('button', { class: 'btn ghost', onclick: () => { customerSearch = q.value.trim(); refresh(); } }, 'Search'),
-        el('button', { class: 'btn', onclick: () => addUser('customer') }, '+ Add customer')),
+        el('button', { class: 'btn superonly', onclick: () => addUser('customer') }, '+ Add customer')),
       list.length ? el('div', { class: 'scroll' }, el('table', {},
         el('thead', {}, el('tr', {}, ['Name', 'Email', 'Mobile', 'Bookings', 'Cancelled', 'Photo', ''].map((h) => el('th', {}, h)))), el('tbody', {}, rows))) : el('p', { class: 'muted' }, 'No customers found.')));
   }
@@ -365,11 +446,11 @@ label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
           : complete(d)
             ? el('button', { class: 'btn', onclick: (e) => act(d.id, 'approve', e.target) }, 'Approve')
             : el('span', { class: 'muted' }, 'Profile not finished'),
-        el('button', { class: 'btn ghost', onclick: () => editUser(d, true) }, 'Edit'),
-        el('button', { class: 'btn ghost danger', onclick: () => deleteUser(d) }, 'Delete')))));
+        el('button', { class: 'btn ghost superonly', onclick: () => editUser(d, true) }, 'Edit'),
+        el('button', { class: 'btn ghost danger superonly', onclick: () => deleteUser(d) }, 'Delete')))));
     $('drivers').replaceChildren(el('div', { class: 'card' },
       el('div', { class: 'toolbar' }, el('span', { class: 'muted', style: 'flex:1' }, 'Check the selfie, driver license, OR/CR and valid ID before approving. Pictures are private: only admins can open them.'),
-        el('button', { class: 'btn', onclick: () => addUser('driver') }, '+ Add driver')),
+        el('button', { class: 'btn superonly', onclick: () => addUser('driver') }, '+ Add driver')),
       list.length ? el('div', { class: 'scroll' }, el('table', {},
         el('thead', {}, el('tr', {}, ['Name', 'Email', 'Mobile', 'Motorcycle / plate', 'Photos', 'Status', ''].map((h) => el('th', {}, h)))),
         el('tbody', {}, rows))) : el('p', {}, 'No drivers yet.')));

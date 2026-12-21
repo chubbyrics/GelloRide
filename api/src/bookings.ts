@@ -17,7 +17,7 @@ import { text } from './auth';
 import { Db } from './db';
 import { billableKm, fareFor, haversineKm, isService } from './rates';
 import { sendPhoto } from './photos';
-import { AuthUser, Public, Roles, UUID } from './security';
+import { AuthUser, Config, Public, Roles, UUID } from './security';
 
 const num = (v: unknown, name: string, min: number, max: number): number => {
   if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) {
@@ -49,7 +49,7 @@ const SELECT_JOIN = `SELECT b.*, u.full_name AS customer_name,
 
 @Injectable()
 export class BookingsService {
-  constructor(@Inject('DB') private readonly db: Db) {}
+  constructor(@Inject('DB') private readonly db: Db, @Inject('CONFIG') private readonly config: Config) {}
 
   /** Price shown before booking. */
   estimate(b: any) {
@@ -65,6 +65,13 @@ export class BookingsService {
     const from = point(b.pickup, 'Pickup');
     const to = point(b.drop, 'Destination');
     const method = b.paymentMethod ?? 'cash';
+    if (this.config.cashOnly && method !== 'cash') throw new BadRequestException('Cash is the only way to pay for now.');
+    // The same request sent twice (bad network, double tap) gives back the same booking.
+    const idem = b.idempotencyKey == null ? null : text(b.idempotencyKey, 80, 'Request key');
+    if (idem) {
+      const dup = (await this.db.query('SELECT id FROM bookings WHERE customer_id = $1 AND idem_key = $2', [user.id, idem])).rows[0] as any;
+      if (dup) return this.view(dup.id);
+    }
     if (!['cash', 'gcash', 'maya', 'card'].includes(method)) throw new BadRequestException('Unknown payment method.');
     const me = (await this.db.query(
       "SELECT phone, blocked, EXISTS (SELECT 1 FROM user_photos WHERE user_id = $1 AND kind = 'selfie') AS selfie FROM users WHERE id = $1",
@@ -77,26 +84,36 @@ export class BookingsService {
       [user.id],
     );
     if (open.rows[0].n >= 3) throw new BadRequestException('You already have 3 open bookings.');
-    const r = await this.db.query(
-      `INSERT INTO bookings (customer_id, service, pickup_label, pickup_lat, pickup_lng,
-         drop_label, drop_lat, drop_lng, km, fare, note, payment_method, customer_mobile)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
-      [
-        user.id,
-        b.service,
-        text(b.pickup?.label, 200, 'Pickup name'),
-        from.lat,
-        from.lng,
-        text(b.drop?.label, 200, 'Destination name'),
-        to.lat,
-        to.lng,
-        km,
-        fare,
-        text(b.note, 500, 'Note', false),
-        method,
-        me.phone,
-      ],
-    );
+    let r: any;
+    try {
+      r = await this.db.query(
+        `INSERT INTO bookings (customer_id, service, pickup_label, pickup_lat, pickup_lng,
+           drop_label, drop_lat, drop_lng, km, fare, note, payment_method, customer_mobile, idem_key)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+        [
+          user.id,
+          b.service,
+          text(b.pickup?.label, 200, 'Pickup name'),
+          from.lat,
+          from.lng,
+          text(b.drop?.label, 200, 'Destination name'),
+          to.lat,
+          to.lng,
+          km,
+          fare,
+          text(b.note, 500, 'Note', false),
+          method,
+          me.phone,
+          idem,
+        ],
+      );
+    } catch (e: any) {
+      if (idem && (e?.code === '23505' || /unique|duplicate/i.test(String(e?.message)))) {
+        const dup = (await this.db.query('SELECT id FROM bookings WHERE customer_id = $1 AND idem_key = $2', [user.id, idem])).rows[0] as any;
+        if (dup) return this.view(dup.id);
+      }
+      throw e;
+    }
     return this.view(r.rows[0].id);
   }
 

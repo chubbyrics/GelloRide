@@ -29,7 +29,7 @@ class Bookings {
 
   /// Sends the booking to the server, which works out the fare itself.
   /// Returns the new booking's id.
-  static Future<String> create(Booking booking) async {
+  static Future<String> create(Booking booking, {String? key}) async {
     if (!isOnline) {
       await _write(_local, [booking, ...await _read(_local)]);
       return booking.id;
@@ -52,6 +52,7 @@ class Bookings {
         },
         'note': booking.details,
         'paymentMethod': booking.payment.name,
+        'idempotencyKey': key ?? booking.id,
       },
     ) as Map;
     return row['id'] as String;

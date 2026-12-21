@@ -19,6 +19,7 @@ import 'auth_gate.dart';
 import 'chat_screen.dart';
 import 'customer_screen.dart';
 import 'rate_dialog.dart';
+import 'safety_sheets.dart';
 import 'driver_trip_screen.dart';
 import 'tracking_screen.dart';
 
@@ -217,11 +218,34 @@ class _BookingListState extends State<BookingList> {
           onPressed: () => _rate(b),
           child: const Text('Rate rider'),
         ),
+        TextButton(
+          onPressed: () => Navigator.push<void>(
+            context,
+            MaterialPageRoute(builder: (_) => ReceiptScreen(booking: b)),
+          ),
+          child: const Text('Receipt'),
+        ),
       ];
     }
     final active =
         b.status == BookingStatus.pending || b.status == BookingStatus.accepted;
-    if (!active) return const [];
+    if (!active) {
+      if (widget.session.role == Role.admin) return const [];
+      return [
+        TextButton(
+          onPressed: () => Navigator.push<void>(
+            context,
+            MaterialPageRoute(builder: (_) => ReceiptScreen(booking: b)),
+          ),
+          child: const Text('Receipt'),
+        ),
+        if (isOnline)
+          TextButton(
+            onPressed: () => showReportDialog(context, b),
+            child: const Text('Report a problem'),
+          ),
+      ];
+    }
     final cancel = TextButton(
       onPressed: () => _run(() => Bookings.cancel(b.id)),
       child: const Text('Cancel'),

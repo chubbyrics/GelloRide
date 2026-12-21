@@ -14,6 +14,10 @@ const googleServerClientId = '';
 /// Set to false before launch so they only show the first time.
 var introEveryLaunch = true;
 
+/// Launch setting: only cash is offered in the app. Also set CASH_ONLY=true
+/// on the server so it refuses other methods too.
+const cashOnly = true;
+
 /// Lets customers pay GCash / Maya / card inside the app. The server decides
 /// how: PayMongo when its keys are set, or the fake DEMO payment page while
 /// DEMO_PAYMENTS=true (testing only). Needs apiUrl. When false, GCash and Maya

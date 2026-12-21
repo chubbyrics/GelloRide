@@ -15,9 +15,11 @@ import {
 import * as bcrypt from 'bcryptjs';
 import { OAuth2Client } from 'google-auth-library';
 import { Db } from './db';
+import { verify as verifyTotp } from './totp';
 import { AuthUser, Config, Limiter, Public, Role, Roles, signToken } from './security';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const EMAIL_RE = EMAIL;
 const text = (v: unknown, max: number, name: string, required = true): string | null => {
   if (v == null || v === '') {
     if (required) throw new BadRequestException(`${name} is required.`);
@@ -59,10 +61,11 @@ export class AuthService {
     @Inject('CONFIG') private readonly config: Config,
   ) {}
 
-  private reply(u: { id: string; role: Role; full_name: string; email: string }) {
+  private reply(u: { id: string; role: Role; full_name: string; email: string; admin_level?: string }) {
+    const level = u.role === 'admin' ? (u.admin_level === 'staff' ? 'staff' : 'super') : undefined;
     return {
-      token: signToken({ id: u.id, role: u.role }, this.config.jwtSecret),
-      user: { id: u.id, role: u.role, name: u.full_name, email: u.email },
+      token: signToken({ id: u.id, role: u.role, level }, this.config.jwtSecret),
+      user: { id: u.id, role: u.role, name: u.full_name, email: u.email, ...(level ? { level } : {}) },
     };
   }
 
@@ -113,7 +116,7 @@ export class AuthService {
     const key = `${ip}|${email}`;
     if (this.limiter.blocked(key)) throw new HttpException('Too many attempts. Try again later.', 429);
     const u = (
-      await this.db.query('SELECT id, role, full_name, email, password_hash, blocked FROM users WHERE lower(email) = $1', [email])
+      await this.db.query('SELECT id, role, full_name, email, password_hash, blocked, deleted_at, admin_level, totp_secret, totp_enabled FROM users WHERE lower(email) = $1', [email])
     ).rows[0];
     const ok = u?.password_hash ? await bcrypt.compare(password, u.password_hash) : false;
     if (!ok) {
@@ -121,7 +124,14 @@ export class AuthService {
       throw new UnauthorizedException('Wrong email or password.');
     }
     this.limiter.clear(key);
-    if (u.blocked) throw new UnauthorizedException('This account is on hold. Please contact GelloRide.');
+    if (u.blocked || u.deleted_at) throw new UnauthorizedException('This account is on hold. Please contact GelloRide.');
+    if (u.role === 'admin' && u.totp_enabled) {
+      if (!b.otp) throw new UnauthorizedException({ message: 'Enter the 6-digit code from your authenticator app.', mfa: true });
+      if (!verifyTotp(u.totp_secret, b.otp)) {
+        this.limiter.fail(key);
+        throw new UnauthorizedException({ message: 'That code is not right. Try the new one.', mfa: true });
+      }
+    }
     // Optional: the app says which side it is, so a passenger cannot sign in to the rider app.
     if (b.app && b.app !== u.role) throw new UnauthorizedException('This account cannot sign in here.');
     return this.reply(u);

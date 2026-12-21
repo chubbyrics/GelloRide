@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, Get, Inject, Injectable, NotFoundException, Param, Post, Query, Req } from '@nestjs/common';
 import { text } from './auth';
 import { Db } from './db';
-import { Roles, UUID } from './security';
+import { Roles, Super, UUID } from './security';
 
 const coord = (v: unknown, name: string, lim: number) => {
   if (typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > lim) throw new BadRequestException(`${name} is invalid.`);
@@ -73,5 +73,5 @@ export class PlacesController {
   }
   @Roles('admin') @Get('admin/places') list() { return this.s.list(); }
   @Roles('admin') @Post('admin/places') add(@Body() b: any) { return this.s.add(b ?? {}); }
-  @Roles('admin') @Delete('admin/places/:id') remove(@Param('id') id: string) { return this.s.remove(id); }
+  @Roles('admin') @Super() @Delete('admin/places/:id') remove(@Param('id') id: string) { return this.s.remove(id); }
 }

@@ -13,7 +13,7 @@ class Payments {
   /// Methods the customer can choose in the app right now.
   static List<Payment> get methods => [
     for (final p in Payment.values)
-      if (p != Payment.card || usesPayMongo) p,
+      if (cashOnly ? p == Payment.cash : (p != Payment.card || usesPayMongo)) p,
   ];
 
   /// True when [p] is paid in the app instead of handed to the rider.

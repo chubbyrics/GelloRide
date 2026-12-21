@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 
+import 'package:url_launcher/url_launcher.dart';
+
+import '../core/config.dart';
 import '../core/theme.dart';
+import '../services/auth.dart';
 
 /// Terms and Conditions and Privacy Notice.
 /// Plain-language draft for testing. Have a lawyer review it before launch.
@@ -104,6 +108,16 @@ class TermsScreen extends StatelessWidget {
           const SizedBox(height: 4),
           Text(body, style: const TextStyle(height: 1.4)),
         ],
+        const SizedBox(height: 18),
+        if (isOnline)
+          OutlinedButton.icon(
+            onPressed: () => launchUrl(
+              Uri.parse('$apiUrl/privacy'),
+              mode: LaunchMode.externalApplication,
+            ),
+            icon: const Icon(Icons.privacy_tip),
+            label: const Text('Read the Privacy Policy'),
+          ),
         const SizedBox(height: 24),
       ],
     ),
