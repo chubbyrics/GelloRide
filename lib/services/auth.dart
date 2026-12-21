@@ -32,14 +32,26 @@ class Session {
     this.id, {
     this.needs = const [],
     this.phone = '',
+    this.plate = '',
+    this.vehicle = '',
+    this.color = '',
+    this.photos = const [],
   });
   final Role role;
   final String name;
   final String id;
 
-  /// What the person still has to add: phone, selfie, license, plate.
+  /// What the person still has to add: terms, phone, selfie, and for drivers license, orcr, valid_id, vehicle.
   final List<String> needs;
   final String phone;
+
+  /// Drivers only: the motorcycle shown to customers.
+  final String plate;
+  final String vehicle;
+  final String color;
+
+  /// Which pictures are already uploaded (selfie, license, orcr, valid_id).
+  final List<String> photos;
 }
 
 class AuthError implements Exception {
@@ -62,6 +74,10 @@ class Auth {
     u['id'] as String,
     needs: [for (final n in (u['needs'] as List? ?? const [])) '$n'],
     phone: (u['phone'] as String?) ?? '',
+    plate: (u['plate'] as String?) ?? '',
+    vehicle: (u['vehicle'] as String?) ?? '',
+    color: (u['color'] as String?) ?? '',
+    photos: [for (final n in (u['photos'] as List? ?? const [])) '$n'],
   );
 
   static Future<Session?> current() async {
@@ -143,6 +159,9 @@ class Auth {
     Role role = Role.customer,
     String phone = '',
     String plate = '',
+    String vehicle = '',
+    String color = '',
+    bool acceptTerms = false,
   }) async {
     final id = email.trim().toLowerCase();
     if (isOnline) {
@@ -153,7 +172,12 @@ class Auth {
           'email': id,
           'password': password,
           'phone': phone.trim(),
-          if (role == Role.driver) 'plate': plate.trim(),
+          'acceptTerms': acceptTerms,
+          if (role == Role.driver) ...{
+            'plate': plate.trim(),
+            'vehicle': vehicle.trim(),
+            'color': color.trim(),
+          },
         },
       );
       return false;
@@ -176,14 +200,20 @@ class Auth {
     }
   }
 
-  static Future<void> setPlate(String plate, {String vehicle = ''}) async {
+  /// Drivers: plate, motorcycle model and color.
+  static Future<void> setVehicle(
+    String plate,
+    String vehicle,
+    String color,
+  ) async {
     try {
       await Api.call(
         'PUT',
-        '/me/plate',
+        '/me/vehicle',
         body: {
           'plate': plate.trim(),
-          if (vehicle.trim().isNotEmpty) 'vehicle': vehicle.trim(),
+          'vehicle': vehicle.trim(),
+          'color': color.trim(),
         },
       );
     } on ApiError catch (e) {
@@ -191,7 +221,16 @@ class Auth {
     }
   }
 
-  /// Uploads a selfie or a driver's license picture (kind: selfie | license).
+  /// For accounts made before the Terms existed, or with Google.
+  static Future<void> acceptTerms() async {
+    try {
+      await Api.call('PUT', '/me/terms', body: {'accept': true});
+    } on ApiError catch (e) {
+      throw AuthError(e.message);
+    }
+  }
+
+  /// Uploads a selfie or a driver's license picture (kind: selfie | license | orcr | valid_id).
   static Future<void> uploadPhoto(String kind, List<int> bytes) async {
     try {
       await Api.call(

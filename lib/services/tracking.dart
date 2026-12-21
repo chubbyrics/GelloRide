@@ -104,6 +104,9 @@ class DriverTracker {
   /// Booking being shared right now, or null.
   static final active = ValueNotifier<String?>(null);
 
+  /// The rider's latest GPS position, for the navigation screen.
+  static final position = ValueNotifier<LatLng?>(null);
+
   static StreamSubscription<Position>? _sub;
   static DateTime _lastWrite = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -136,6 +139,7 @@ class DriverTracker {
     active.value = bookingId;
     _sub = Geolocator.getPositionStream(locationSettings: _settings)
         .listen((p) {
+          position.value = LatLng(p.latitude, p.longitude);
           final now = DateTime.now();
           if (now.difference(_lastWrite) < _every) return;
           _lastWrite = now;

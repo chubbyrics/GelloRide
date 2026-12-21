@@ -55,5 +55,5 @@ jobs:
             --title "GelloRide test build ${{ github.run_number }}" \
             --notes "Test build. If it will not install over an older test build, uninstall that one first.
 
-          Signing fingerprints (add both to your Firebase Android app):
+          Signing fingerprints (add both to your Google sign-in setup):
           $fp"

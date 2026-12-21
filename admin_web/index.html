@@ -206,14 +206,14 @@ label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
       try { await api('POST', '/admin/drivers/' + encodeURIComponent(id) + '/' + what); } catch (err) { showMsg(err.message); }
       refresh();
     };
-    const complete = (d) => d.phone && d.plate && d.has_selfie && d.has_license;
+    const complete = (d) => d.phone && d.plate && d.vehicle && d.color && d.has_selfie && d.has_license && d.has_orcr && d.has_valid_id;
     const photoBtn = (d, kind, label, has) => has
       ? el('button', { class: 'btn ghost', style: 'padding:4px 8px;margin:0 4px 4px 0', onclick: () => viewPhoto(d.id, kind) }, label)
       : el('span', { class: 'pill bad', style: 'margin:0 4px 4px 0' }, 'No ' + label.toLowerCase());
     const rows = list.map((d) => el('tr', {},
       el('td', {}, d.full_name || ''), el('td', {}, d.email || ''), el('td', {}, d.phone || ''),
-      el('td', {}, [d.vehicle, d.plate].filter(Boolean).join(' ')),
-      el('td', {}, photoBtn(d, 'selfie', 'Selfie', d.has_selfie), photoBtn(d, 'license', 'License', d.has_license)),
+      el('td', {}, [d.color, d.vehicle, d.plate].filter(Boolean).join(' ')),
+      el('td', {}, photoBtn(d, 'selfie', 'Selfie', d.has_selfie), photoBtn(d, 'license', 'License', d.has_license), photoBtn(d, 'orcr', 'OR/CR', d.has_orcr), photoBtn(d, 'valid_id', 'Valid ID', d.has_valid_id)),
       el('td', {}, el('span', { class: 'pill ' + (d.status === 'approved' ? 'ok' : 'bad') },
         d.status === 'approved' ? (d.online ? 'Online' : 'Offline') : d.status === 'suspended' ? 'Suspended' : 'Waiting')),
       el('td', {}, d.status === 'approved'
@@ -222,9 +222,9 @@ label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
           ? el('button', { class: 'btn', onclick: (e) => act(d.id, 'approve', e.target) }, 'Approve')
           : el('span', { class: 'muted' }, 'Profile not finished'))));
     $('drivers').replaceChildren(el('div', { class: 'card' },
-      el('p', { class: 'muted', style: 'margin-top:0' }, 'Check the selfie and the driver license before approving. Pictures are private: only admins can open them.'),
+      el('p', { class: 'muted', style: 'margin-top:0' }, 'Check the selfie, driver license, OR/CR and valid ID before approving. Pictures are private: only admins can open them.'),
       list.length ? el('div', { class: 'scroll' }, el('table', {},
-        el('thead', {}, el('tr', {}, ['Name', 'Email', 'Mobile', 'Vehicle / plate', 'Photos', 'Status', ''].map((h) => el('th', {}, h)))),
+        el('thead', {}, el('tr', {}, ['Name', 'Email', 'Mobile', 'Motorcycle / plate', 'Photos', 'Status', ''].map((h) => el('th', {}, h)))),
         el('tbody', {}, rows))) : el('p', {}, 'No drivers yet.')));
   }
 

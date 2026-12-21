@@ -19,6 +19,7 @@ import 'auth_gate.dart';
 import 'chat_screen.dart';
 import 'customer_screen.dart';
 import 'rate_dialog.dart';
+import 'driver_trip_screen.dart';
 import 'tracking_screen.dart';
 
 String mapPin(double lat, double lng) =>
@@ -192,6 +193,11 @@ class _BookingListState extends State<BookingList> {
     MaterialPageRoute(builder: (_) => TrackingScreen(booking: b)),
   ).then((_) => _load());
 
+  void _openDriverTrip(Booking b) => Navigator.push<void>(
+    context,
+    MaterialPageRoute(builder: (_) => DriverTripScreen(booking: b)),
+  ).then((_) => _load());
+
   String _payLabel(Booking b) {
     if (b.payment == Payment.cash) return 'Cash';
     if (b.isPaid) return 'Paid via ${b.payment.label}';
@@ -256,13 +262,20 @@ class _BookingListState extends State<BookingList> {
             onPressed: () => launchUrl(Uri.parse('tel:${b.customerMobile}')),
             child: const Text('Call'),
           ),
-        TextButton(
-          onPressed: () => launchUrl(
-            Uri.parse(mapPin(b.pickupLat, b.pickupLng)),
-            mode: LaunchMode.externalApplication,
+        if (isOnline && b.status == BookingStatus.accepted)
+          FilledButton.icon(
+            onPressed: () => _openDriverTrip(b),
+            icon: const Icon(Icons.navigation),
+            label: const Text('Navigate'),
+          )
+        else
+          TextButton(
+            onPressed: () => launchUrl(
+              Uri.parse(mapPin(b.pickupLat, b.pickupLng)),
+              mode: LaunchMode.externalApplication,
+            ),
+            child: const Text('Pickup map'),
           ),
-          child: const Text('Pickup map'),
-        ),
         if (b.status == BookingStatus.pending)
           FilledButton.tonal(
             onPressed: () => _run(() => Bookings.accept(b.id, widget.session)),

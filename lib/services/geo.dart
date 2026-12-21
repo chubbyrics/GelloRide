@@ -121,8 +121,23 @@ class Place {
   final String note;
 }
 
+/// One turn on a route, like "Turn left onto Rizal Street".
+class RouteStep {
+  const RouteStep(this.text, this.meters, this.at);
+  final String text;
+  final double meters;
+  final LatLng at;
+}
+
 class RouteInfo {
-  const RouteInfo(this.km, this.points, {required this.isRough, this.minutes});
+  const RouteInfo(
+    this.km,
+    this.points, {
+    required this.isRough,
+    this.minutes,
+    this.steps = const [],
+  });
+  final List<RouteStep> steps;
   final double km;
   final List<LatLng> points;
   final bool isRough;
@@ -251,6 +266,68 @@ Future<RouteInfo> findRoute(LatLng from, LatLng to) async {
     );
     return RouteInfo(straight * 1.3 / 1000, [from, to], isRough: true);
   }
+}
+
+String _stepText(Map step) {
+  final m = (step['maneuver'] as Map?) ?? const {};
+  final type = '${m['type']}';
+  final mod = '${m['modifier'] ?? ''}';
+  final name = (step['name'] as String?) ?? '';
+  final onto = name.isEmpty ? '' : ' onto $name';
+  if (type == 'arrive') return 'You have arrived';
+  if (type == 'depart') return 'Head out${name.isEmpty ? '' : ' on $name'}';
+  if (type == 'roundabout' || type == 'rotary') {
+    return 'Take the roundabout$onto';
+  }
+  if (mod == 'uturn') return 'Make a U-turn';
+  if (mod == 'straight' || type == 'continue') {
+    return 'Continue straight${name.isEmpty ? '' : ' on $name'}';
+  }
+  if (mod.isEmpty) return 'Continue$onto';
+  return 'Turn ${mod.replaceAll('slight ', 'slightly ')}$onto';
+}
+
+/// Up to three road routes (fastest first) with turn-by-turn steps.
+/// Falls back to one route when the map service cannot give more.
+Future<List<RouteInfo>> findRoutes(LatLng from, LatLng to) async {
+  if (!useGoogleMaps) {
+    try {
+      final uri = Uri.parse(
+        'https://router.project-osrm.org/route/v1/driving/'
+        '${from.longitude},${from.latitude};${to.longitude},${to.latitude}'
+        '?overview=full&geometries=geojson&alternatives=true&steps=true',
+      );
+      final res = await http.get(uri, headers: _headers).timeout(_timeout);
+      final routes = (jsonDecode(res.body)['routes'] as List).take(3);
+      return [
+        for (final r in routes)
+          RouteInfo(
+            (r['distance'] as num) / 1000,
+            [
+              for (final c in r['geometry']['coordinates'] as List)
+                LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()),
+            ],
+            isRough: false,
+            minutes: (r['duration'] as num) / 60,
+            steps: [
+              for (final leg in r['legs'] as List)
+                for (final st in leg['steps'] as List)
+                  RouteStep(
+                    _stepText(st as Map),
+                    (st['distance'] as num).toDouble(),
+                    LatLng(
+                      ((st['maneuver']['location'] as List)[1] as num)
+                          .toDouble(),
+                      ((st['maneuver']['location'] as List)[0] as num)
+                          .toDouble(),
+                    ),
+                  ),
+            ],
+          ),
+      ];
+    } catch (_) {}
+  }
+  return [await findRoute(from, to)];
 }
 
 /// Returns null when ready, or a message telling the user what to fix.

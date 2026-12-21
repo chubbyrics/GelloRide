@@ -16,7 +16,7 @@ import { Db } from './db';
 import { Roles, UUID } from './security';
 
 const MAX_BYTES = 1_500_000;
-export const KINDS = ['selfie', 'license'] as const;
+export const KINDS = ['selfie', 'license', 'orcr', 'valid_id'] as const;
 export type Kind = (typeof KINDS)[number];
 
 /** Decodes base64 and accepts only real JPEG or PNG pictures of a sane size. */
@@ -37,7 +37,7 @@ export class PhotosService {
 
   async save(userId: string, role: string, kind: string, image: unknown) {
     if (!(KINDS as readonly string[]).includes(kind)) throw new NotFoundException();
-    if (kind === 'license' && role !== 'driver') throw new BadRequestException('Only drivers upload a license.');
+    if (kind !== 'selfie' && role !== 'driver') throw new BadRequestException('Only drivers upload documents.');
     const { data, type } = decodeImage(image);
     await this.db.query(
       `INSERT INTO user_photos (user_id, kind, content_type, data) VALUES ($1,$2,$3,$4)

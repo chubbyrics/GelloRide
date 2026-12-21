@@ -47,15 +47,17 @@ describe('GelloRide API on Postgres', () => {
     await app.listen(0);
     base = (await app.getUrl()).replace('[::1]', 'localhost');
     admin = (await call('POST', '/auth/login', { email: 'admin@gelloride.test', password: 'adminpass123' })).json.token;
-    cust = (await call('POST', '/auth/register', { email: 'c@x.ph', name: 'Cust', password: 'password1', phone: '+63 917 123 4567' })).json.token;
-    other = (await call('POST', '/auth/register', { email: 'o@x.ph', name: 'Other', password: 'password1', phone: '09179999999' })).json.token;
+    cust = (await call('POST', '/auth/register', { email: 'c@x.ph', name: 'Cust', password: 'password1', acceptTerms: true, phone: '+63 917 123 4567' })).json.token;
+    other = (await call('POST', '/auth/register', { email: 'o@x.ph', name: 'Other', password: 'password1', acceptTerms: true, phone: '09179999999' })).json.token;
     await photo('selfie', cust);
     await photo('selfie', other);
-    const d = (await call('POST', '/auth/register-driver', { email: 'd@x.ph', name: 'Drv', password: 'password1', phone: '09170000001', plate: 'abc 123' })).json;
+    const d = (await call('POST', '/auth/register-driver', { email: 'd@x.ph', name: 'Drv', password: 'password1', acceptTerms: true, phone: '09170000001', plate: 'abc 123', vehicle: 'Honda Click 125', color: 'Red' })).json;
     driver = d.token;
     driverId = d.user.id;
     await photo('selfie', driver);
     await photo('license', driver);
+    await photo('orcr', driver);
+    await photo('valid_id', driver);
   });
   after(async () => {
     await app.close();
@@ -68,9 +70,9 @@ describe('GelloRide API on Postgres', () => {
   });
 
   it('needs a real mobile number and checks photos', async () => {
-    assert.equal((await call('POST', '/auth/register', { email: 'n@x.ph', name: 'N', password: 'password1' })).status, 400);
-    assert.equal((await call('POST', '/auth/register', { email: 'n@x.ph', name: 'N', password: 'password1', phone: '123' })).status, 400);
-    assert.equal((await call('POST', '/auth/register-driver', { email: 'n@x.ph', name: 'N', password: 'password1', phone: '09171234567' })).status, 400, 'plate required');
+    assert.equal((await call('POST', '/auth/register', { email: 'n@x.ph', name: 'N', password: 'password1', acceptTerms: true })).status, 400);
+    assert.equal((await call('POST', '/auth/register', { email: 'n@x.ph', name: 'N', password: 'password1', acceptTerms: true, phone: '123' })).status, 400);
+    assert.equal((await call('POST', '/auth/register-driver', { email: 'n@x.ph', name: 'N', password: 'password1', acceptTerms: true, phone: '09171234567' })).status, 400, 'plate required');
     assert.equal((await call('PUT', '/me/photo/selfie', { image: Buffer.alloc(300, 1).toString('base64') }, cust)).status, 400, 'not a picture');
     assert.equal((await call('PUT', '/me/photo/license', { image: IMG }, cust)).status, 400, 'customers have no license');
     const big = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(1_600_000)]).toString('base64');
@@ -78,9 +80,20 @@ describe('GelloRide API on Postgres', () => {
     const me = (await call('GET', '/me', undefined, cust)).json;
     assert.equal(me.phone, '09171234567');
     assert.deepEqual(me.needs, []);
-    const g = (await call('POST', '/auth/register', { email: 'g@x.ph', name: 'G', password: 'password1', phone: '09175550000' })).json.token;
+    const g = (await call('POST', '/auth/register', { email: 'g@x.ph', name: 'G', password: 'password1', acceptTerms: true, phone: '09175550000' })).json.token;
     assert.deepEqual((await call('GET', '/me', undefined, g)).json.needs, ['selfie']);
     assert.equal((await call('POST', '/bookings', { service: 'sakay', km: 3, pickup, drop }, g)).status, 403, 'profile first');
+  });
+
+  it('needs the terms accepted, and asks again when they change', async () => {
+    const r = await call('POST', '/auth/register', { email: 't@x.ph', name: 'T', password: 'password1', phone: '09171230000' });
+    assert.equal(r.status, 400, 'no acceptTerms');
+    const ok = (await call('POST', '/auth/register', { email: 't@x.ph', name: 'T', password: 'password1', phone: '09171230000', acceptTerms: true })).json.token;
+    assert.ok(!(await call('GET', '/me', undefined, ok)).json.needs.includes('terms'));
+    await lite.query("UPDATE users SET terms_version = NULL WHERE lower(email) = 't@x.ph'");
+    assert.ok((await call('GET', '/me', undefined, ok)).json.needs.includes('terms'));
+    assert.equal((await call('PUT', '/me/terms', { accept: false }, ok)).status, 400);
+    assert.ok(!(await call('PUT', '/me/terms', { accept: true }, ok)).json.needs.includes('terms'));
   });
 
   it('only lets the admin see photos, and only approves finished driver profiles', async () => {
@@ -88,7 +101,7 @@ describe('GelloRide API on Postgres', () => {
     const res = await fetch(`${base}/admin/users/${driverId}/photo/license`, { headers: { authorization: `Bearer ${admin}` } });
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('content-type'), 'image/jpeg');
-    const half = (await call('POST', '/auth/register-driver', { email: 'h@x.ph', name: 'Half', password: 'password1', phone: '09171110000', plate: 'HAF 111' })).json;
+    const half = (await call('POST', '/auth/register-driver', { email: 'h@x.ph', name: 'Half', password: 'password1', acceptTerms: true, phone: '09171110000', plate: 'HAF 111', vehicle: 'Honda Beat', color: 'White' })).json;
     assert.equal((await call('POST', `/admin/drivers/${half.user.id}/approve`, undefined, admin)).status, 400);
     const list = (await call('GET', '/admin/drivers', undefined, admin)).json;
     assert.equal(list.find((x: any) => x.id === half.user.id).has_license, false);
@@ -118,10 +131,10 @@ describe('GelloRide API on Postgres', () => {
   });
 
   it('registers, blocks duplicates, bad passwords and wrong passwords', async () => {
-    assert.equal((await call('POST', '/auth/register', { email: 'C@x.ph', name: 'Dup', password: 'password1', phone: '09171234567' })).status, 409);
-    assert.equal((await call('POST', '/auth/register', { email: 'z@x.ph', name: 'Z', password: 'short', phone: '09171234567' })).status, 400);
+    assert.equal((await call('POST', '/auth/register', { email: 'C@x.ph', name: 'Dup', password: 'password1', acceptTerms: true, phone: '09171234567' })).status, 409);
+    assert.equal((await call('POST', '/auth/register', { email: 'z@x.ph', name: 'Z', password: 'short', acceptTerms: true, phone: '09171234567' })).status, 400);
     assert.equal((await call('POST', '/auth/login', { email: 'c@x.ph', password: 'nope' })).status, 401);
-    assert.equal((await call('POST', '/auth/login', { email: 'c@x.ph', password: 'password1', app: 'driver' })).status, 401);
+    assert.equal((await call('POST', '/auth/login', { email: 'c@x.ph', password: 'password1', acceptTerms: true, app: 'driver' })).status, 401);
     assert.equal((await call('GET', '/me', undefined, cust)).json.role, 'customer');
   });
 
@@ -164,9 +177,11 @@ describe('GelloRide API on Postgres', () => {
     assert.ok(open[0].away_km > 0);
     assert.equal(open[0].customer_mobile, null, 'number is hidden until accepted');
     assert.equal(open[0].customer_name, 'Cust');
-    const d2 = (await call('POST', '/auth/register-driver', { email: 'd2@x.ph', name: 'D2', password: 'password1', phone: '09180000002', plate: 'XYZ 987' })).json;
+    const d2 = (await call('POST', '/auth/register-driver', { email: 'd2@x.ph', name: 'D2', password: 'password1', acceptTerms: true, phone: '09180000002', plate: 'XYZ 987', vehicle: 'Yamaha Mio', color: 'Blue' })).json;
     await photo('selfie', d2.token);
     await photo('license', d2.token);
+    await photo('orcr', d2.token);
+    await photo('valid_id', d2.token);
     await call('POST', `/admin/drivers/${d2.user.id}/approve`, undefined, admin);
     await call('PUT', '/driver/online', { online: true }, d2.token);
     const [a, b] = await Promise.all([
@@ -236,7 +251,20 @@ describe('GelloRide API on Postgres', () => {
   it('follows the trip steps in order', async () => {
     assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'nonsense' }, driver)).status, 400);
     assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'arrived' }, driver)).status, 201);
+    // Moving before the trip starts is not metered.
+    await call('PUT', '/driver/location', { lat: 10.14, lng: 124.84 }, driver);
     assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'ongoing' }, driver)).status, 201);
+    const started = (await call('GET', `/bookings/${bookingId}`, undefined, cust)).json;
+    assert.equal(started.trip_km, 0);
+    assert.ok(started.started_at);
+    assert.equal(started.driver_color, 'Red');
+    // About 1.1 km in a minute is a normal ride. A 50 km jump in a minute is GPS nonsense.
+    await lite.query("UPDATE drivers SET location_at = now() - interval '60 seconds'");
+    await call('PUT', '/driver/location', { lat: 10.15, lng: 124.84 }, driver);
+    await lite.query("UPDATE drivers SET location_at = now() - interval '60 seconds'");
+    await call('PUT', '/driver/location', { lat: 10.6, lng: 124.84 }, driver);
+    const metered = (await call('GET', `/bookings/${bookingId}`, undefined, cust)).json;
+    assert.ok(metered.trip_km > 1.0 && metered.trip_km < 1.3, `meter ${metered.trip_km}`);
     assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'completed' }, driver)).status, 201);
     assert.equal((await call('POST', `/bookings/${bookingId}/cancel`, undefined, cust)).status, 400);
     const left = await lite.query('SELECT count(*)::int AS n FROM messages WHERE booking_id = $1', [bookingId]);

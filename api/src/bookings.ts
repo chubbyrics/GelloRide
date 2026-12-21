@@ -40,7 +40,7 @@ const DRIVER_STEPS: Record<string, string[]> = {
 const ACTIVE = ['accepted', 'arrived', 'ongoing'];
 // Booking plus the people on it and the last chat message (for the unread dot).
 const SELECT_JOIN = `SELECT b.*, u.full_name AS customer_name,
-    dr.full_name AS driver_name, d.plate AS driver_plate, d.vehicle AS driver_vehicle,
+    dr.full_name AS driver_name, d.plate AS driver_plate, d.vehicle AS driver_vehicle, d.color AS driver_color,
     (SELECT round(avg(x.rating)::numeric, 2)::float8 FROM bookings x WHERE x.driver_id = b.driver_id) AS driver_rating,
     (SELECT max(m.id) FROM messages m WHERE m.booking_id = b.id)::int AS last_msg_id,
     (SELECT m.sender_id FROM messages m WHERE m.booking_id = b.id ORDER BY m.id DESC LIMIT 1) AS last_msg_sender
@@ -168,6 +168,7 @@ export class BookingsService {
     if (!from) throw new BadRequestException('Unknown status.');
     const r = await this.db.query(
       `UPDATE bookings SET status = $1, updated_at = now(),
+         started_at = CASE WHEN $1 = 'ongoing' THEN now() ELSE started_at END,
          payment_status = CASE WHEN $1 = 'completed' AND payment_method = 'cash' THEN 'paid' ELSE payment_status END
        WHERE id = $2 AND driver_id = $3 AND status = ANY($4::text[]) RETURNING id`,
       [to, id, user.id, from],

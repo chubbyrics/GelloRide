@@ -26,7 +26,9 @@ export class AdminService {
     const ok = ['pending', 'approved', 'suspended'];
     if (status && !ok.includes(status)) throw new BadRequestException('Unknown status.');
     const r = await this.db.query(
-      `SELECT u.id, u.full_name, u.email, u.phone, d.status, d.online, d.vehicle, d.plate, d.created_at,
+      `SELECT u.id, u.full_name, u.email, u.phone, d.status, d.online, d.vehicle, d.plate, d.color, d.created_at,
+         EXISTS (SELECT 1 FROM user_photos p WHERE p.user_id = u.id AND p.kind = 'orcr') AS has_orcr,
+         EXISTS (SELECT 1 FROM user_photos p WHERE p.user_id = u.id AND p.kind = 'valid_id') AS has_valid_id,
          EXISTS (SELECT 1 FROM user_photos p WHERE p.user_id = u.id AND p.kind = 'selfie') AS has_selfie,
          EXISTS (SELECT 1 FROM user_photos p WHERE p.user_id = u.id AND p.kind = 'license') AS has_license
        FROM drivers d JOIN users u ON u.id = d.user_id
@@ -40,13 +42,13 @@ export class AdminService {
     if (!UUID.test(id)) throw new NotFoundException();
     if (status === 'approved') {
       const c = (await this.db.query(
-        `SELECT u.phone, d.plate,
-           (SELECT count(*)::int FROM user_photos p WHERE p.user_id = u.id AND p.kind IN ('selfie','license')) AS photos
+        `SELECT u.phone, d.plate, d.vehicle, d.color,
+           (SELECT count(*)::int FROM user_photos p WHERE p.user_id = u.id AND p.kind IN ('selfie','license','orcr','valid_id')) AS photos
          FROM drivers d JOIN users u ON u.id = d.user_id WHERE d.user_id = $1`,
         [id],
       )).rows[0];
-      if (c && (!c.phone || !c.plate || c.photos < 2)) {
-        throw new BadRequestException('This driver has not finished the profile (mobile, plate, selfie and license).');
+      if (c && (!c.phone || !c.plate || !c.vehicle || !c.color || c.photos < 4)) {
+        throw new BadRequestException('This driver has not finished the profile (mobile, motorcycle, plate, selfie, license, OR/CR and valid ID).');
       }
     }
     const r = await this.db.query(

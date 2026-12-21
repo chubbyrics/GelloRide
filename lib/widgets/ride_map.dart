@@ -20,7 +20,11 @@ class RideMap extends StatefulWidget {
     this.me,
     this.initialCenter,
     this.onCenterChanged,
+    this.altRoutes = const [],
   });
+
+  /// Other possible routes, drawn in grey behind the chosen one.
+  final List<List<LatLng>> altRoutes;
 
   final LatLng? from;
   final LatLng? to;
@@ -228,6 +232,13 @@ class _RideMapState extends State<RideMap> {
             ),
         },
         polylines: {
+          for (var i = 0; i < widget.altRoutes.length; i++)
+            g.Polyline(
+              polylineId: g.PolylineId('alt$i'),
+              points: widget.altRoutes[i].map(_g).toList(),
+              width: 4,
+              color: Colors.grey,
+            ),
           if (route != null)
             g.Polyline(
               polylineId: const g.PolylineId('route'),
@@ -256,10 +267,13 @@ class _RideMapState extends State<RideMap> {
           urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
           userAgentPackageName: 'ph.gelloride.gelloride',
         ),
-        if (route != null)
+        if (route != null || widget.altRoutes.isNotEmpty)
           PolylineLayer(
             polylines: [
-              Polyline(points: route, strokeWidth: 5, color: Brand.blue),
+              for (final a in widget.altRoutes)
+                Polyline(points: a, strokeWidth: 4, color: Colors.grey),
+              if (route != null)
+                Polyline(points: route, strokeWidth: 6, color: Brand.blue),
             ],
           ),
         MarkerLayer(

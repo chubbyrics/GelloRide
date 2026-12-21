@@ -52,3 +52,17 @@ subprojects {
 }
 KTS
 fi
+
+# flutter_local_notifications needs Java core-library desugaring on Android.
+app_gradle=android/app/build.gradle.kts
+if [ -f "$app_gradle" ] && ! grep -q coreLibraryDesugaring "$app_gradle"; then
+  python3 - "$app_gradle" <<'PY'
+import re, sys
+p = sys.argv[1]
+t = open(p).read()
+assert 'compileOptions {' in t, 'compileOptions block not found'
+t = t.replace('compileOptions {', 'compileOptions {\n        isCoreLibraryDesugaringEnabled = true', 1)
+t += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+open(p, 'w').write(t)
+PY
+fi

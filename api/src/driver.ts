@@ -1,5 +1,6 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, Injectable, Put, Req } from '@nestjs/common';
 import { Db } from './db';
+import { haversineKm } from './rates';
 import { AuthUser, Roles } from './security';
 
 @Injectable()
@@ -36,11 +37,21 @@ export class DriverService {
     if (typeof lat !== 'number' || typeof lng !== 'number' || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
       throw new BadRequestException('Location is invalid.');
     }
+    const prev = (await this.db.query('SELECT lat, lng, location_at FROM drivers WHERE user_id = $1', [user.id])).rows[0];
     const r = await this.db.query(
       "UPDATE drivers SET lat = $1, lng = $2, location_at = now() WHERE user_id = $3 AND status = 'approved' RETURNING user_id",
       [lat, lng, user.id],
     );
     if (!r.rows.length) throw new ForbiddenException('Your driver account is not approved yet.');
+    // The trip meter: add the distance moved since the last fix while a trip is running.
+    if (prev?.lat != null && prev.location_at) {
+      const km = haversineKm(prev.lat, prev.lng, lat, lng);
+      const secs = (Date.now() - new Date(prev.location_at).getTime()) / 1000;
+      // Ignore GPS noise (under 10 m) and jumps (faster than about 150 km/h).
+      if (km >= 0.01 && secs > 0 && (km * 1000) / secs < 42) {
+        await this.db.query("UPDATE bookings SET trip_km = trip_km + $1 WHERE driver_id = $2 AND status = 'ongoing'", [km, user.id]);
+      }
+    }
     await this.db.query(
       `INSERT INTO trip_points (booking_id, lat, lng)
        SELECT id, $1, $2 FROM bookings WHERE driver_id = $3 AND status IN ('accepted','arrived','ongoing')`,

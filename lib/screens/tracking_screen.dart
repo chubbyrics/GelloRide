@@ -6,12 +6,14 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/booking.dart';
+import '../core/config.dart';
 import '../core/meter.dart';
 import '../core/theme.dart';
 import '../services/api.dart';
 import '../services/auth.dart';
 import '../services/bookings.dart';
 import '../services/geo.dart';
+import '../services/notify.dart';
 import '../services/tracking.dart';
 import '../widgets/person_photo.dart';
 import '../widgets/ride_map.dart';
@@ -108,6 +110,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
 
   @override
   void dispose() {
+    Notify.clearMeter();
     _locationSub?.cancel();
     _bookingSub?.cancel();
     _clock?.cancel();
@@ -129,7 +132,36 @@ class _TrackingScreenState extends State<TrackingScreen> {
   void _onBooking(Booking? nb) {
     if (nb == null || !mounted) return;
     final stateChanged = nb.rawStatus != _b.rawStatus;
+    final justAccepted =
+        _b.rawStatus == 'pending' &&
+        nb.rawStatus != 'pending' &&
+        nb.driverName.isNotEmpty &&
+        !_isEnded(nb);
     setState(() => _b = nb);
+    if (nb.rawStatus == 'ongoing') {
+      final meter = rates[nb.service]?.fare(nb.tripKm) ?? nb.fare;
+      Notify.meter(
+        '₱${meter > nb.fare ? meter : nb.fare}',
+        '${nb.tripKm.toStringAsFixed(1)} km · booked fare ₱${nb.fare}',
+      );
+    } else if (stateChanged || _isEnded(nb)) {
+      Notify.clearMeter();
+    }
+    if (justAccepted) {
+      Notify.riderFound(
+        [
+          nb.driverName,
+          if (nb.driverRating != null)
+            '★ ${nb.driverRating!.toStringAsFixed(1)}',
+          [
+            nb.driverColor,
+            nb.driverVehicle,
+          ].where((e) => e.isNotEmpty).join(' '),
+          nb.driverPlate,
+        ].where((e) => e.isNotEmpty).join(' · '),
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) => _riderFound());
+    }
     if (stateChanged) {
       _etaAt = _never;
       _route = null;
@@ -142,6 +174,85 @@ class _TrackingScreenState extends State<TrackingScreen> {
       _askedRating = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _rate());
     }
+  }
+
+  bool _isEnded(Booking b) =>
+      b.rawStatus == 'completed' || b.rawStatus == 'cancelled';
+
+  /// The moment a rider takes the booking: who is coming and what to look for.
+  Future<void> _riderFound() async {
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Rider found!',
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                  color: Brand.deep,
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Your rider is on the way to your pickup.',
+                style: TextStyle(color: Brand.muted),
+              ),
+              const SizedBox(height: 16),
+              PersonPhoto(bookingId: _b.id, who: 'driver', size: 84),
+              const SizedBox(height: 8),
+              Text(
+                _b.driverName,
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: Brand.deep,
+                ),
+              ),
+              Text(
+                _b.driverRating == null
+                    ? 'New rider'
+                    : '★ ${_b.driverRating!.toStringAsFixed(1)} rating',
+                style: const TextStyle(
+                  color: Brand.muted,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Card(
+                margin: EdgeInsets.zero,
+                child: ListTile(
+                  leading: const Icon(Icons.two_wheeler, color: Brand.blue),
+                  title: Text(
+                    [
+                      _b.driverColor,
+                      _b.driverVehicle,
+                    ].where((e) => e.isNotEmpty).join(' '),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text('Motorcycle'),
+                  trailing: _PlateTag(_b.driverPlate),
+                ),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(c),
+                  child: const Text('Got it'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _onFix(DriverFix? fix) {
@@ -354,25 +465,17 @@ class _TrackingScreenState extends State<TrackingScreen> {
               [
                 if (_b.driverRating != null)
                   '★ ${_b.driverRating!.toStringAsFixed(1)}',
-                if (_b.driverVehicle.isNotEmpty) _b.driverVehicle,
-              ].join(' · '),
+                [
+                  _b.driverColor,
+                  _b.driverVehicle,
+                ].where((e) => e.isNotEmpty).join(' '),
+              ].where((e) => e.isNotEmpty).join(' · '),
               style: const TextStyle(color: Brand.muted),
             ),
             if (_b.driverPlate.isNotEmpty)
-              Container(
-                margin: const EdgeInsets.only(top: 4),
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  border: Border.all(color: Brand.deep),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  _b.driverPlate,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1,
-                  ),
-                ),
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: _PlateTag(_b.driverPlate),
               ),
           ],
         ),
@@ -433,13 +536,14 @@ class _TrackingScreenState extends State<TrackingScreen> {
       ),
       if (_state == 'pending') ...[
         Center(
-          child: Image.asset('assets/images/mascot_waving.gif', height: 130),
+          child: Image.asset('assets/images/mascot_waving.webp', height: 150),
         ),
         const Text(
           'Nearby riders can see your booking. You can still change it or cancel.',
           style: TextStyle(color: Brand.muted),
         ),
       ],
+      if (_state == 'ongoing') MeterBar(booking: _b),
       if (showDistance) ...[
         Text(
           _state == 'ongoing'
@@ -597,6 +701,95 @@ class _TrackingScreenState extends State<TrackingScreen> {
                 ),
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PlateTag extends StatelessWidget {
+  const _PlateTag(this.plate);
+  final String plate;
+
+  @override
+  Widget build(BuildContext context) => plate.isEmpty
+      ? const SizedBox.shrink()
+      : Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          decoration: BoxDecoration(
+            border: Border.all(color: Brand.deep),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text(
+            plate,
+            style: const TextStyle(
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1,
+            ),
+          ),
+        );
+}
+
+/// The running fare meter. It starts when the rider starts the trip. The
+/// server adds up the distance from the rider's GPS, so it cannot be faked.
+class MeterBar extends StatelessWidget {
+  const MeterBar({required this.booking});
+  final Booking booking;
+
+  @override
+  Widget build(BuildContext context) {
+    final started = booking.startedAt;
+    final elapsed = started == null
+        ? Duration.zero
+        : DateTime.now().difference(started);
+    final km = booking.tripKm;
+    final meter = rates[booking.service]?.fare(km) ?? booking.fare;
+    String two(int n) => n.toString().padLeft(2, '0');
+    final time = '${two(elapsed.inMinutes)}:${two(elapsed.inSeconds % 60)}';
+    Widget cell(String label, String value) => Expanded(
+      child: Column(
+        children: [
+          Text(
+            value,
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w800,
+              fontSize: 18,
+            ),
+          ),
+          Text(
+            label,
+            style: const TextStyle(color: Colors.white70, fontSize: 12),
+          ),
+        ],
+      ),
+    );
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Brand.deep,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        children: [
+          const Text('FARE METER', style: TextStyle(color: Colors.white70)),
+          Text(
+            '₱${meter > booking.fare ? meter : booking.fare}',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 40,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              cell('Distance', '${km.toStringAsFixed(1)} km'),
+              cell('Time', time),
+              cell('Booked fare', '₱${booking.fare}'),
+            ],
           ),
         ],
       ),

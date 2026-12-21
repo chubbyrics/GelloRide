@@ -52,7 +52,10 @@ class Booking {
     this.driverName = '',
     this.driverPlate = '',
     this.driverVehicle = '',
+    this.driverColor = '',
     this.driverRating,
+    this.tripKm = 0,
+    this.startedAt,
     this.lastMsgId,
     this.lastMsgSender,
   });
@@ -77,8 +80,12 @@ class Booking {
   // Extra detail the server sends (empty in demo mode).
   /// pending, accepted, arrived, ongoing, completed or cancelled.
   final String rawStatus;
-  final String driverName, driverPlate, driverVehicle;
+  final String driverName, driverPlate, driverVehicle, driverColor;
   final double? driverRating;
+
+  /// Distance driven since the trip started, kept by the server.
+  final double tripKm;
+  final DateTime? startedAt;
 
   /// Last chat message id and who sent it, for the unread dot.
   final int? lastMsgId;
@@ -158,6 +165,11 @@ class Booking {
     driverName: (j['driver_name'] as String?) ?? '',
     driverPlate: (j['driver_plate'] as String?) ?? '',
     driverVehicle: (j['driver_vehicle'] as String?) ?? '',
+    driverColor: (j['driver_color'] as String?) ?? '',
+    tripKm: (j['trip_km'] as num?)?.toDouble() ?? 0,
+    startedAt: j['started_at'] == null
+        ? null
+        : DateTime.parse(j['started_at'] as String).toLocal(),
     driverRating: (j['driver_rating'] as num?)?.toDouble(),
     lastMsgId: (j['last_msg_id'] as num?)?.toInt(),
     lastMsgSender: j['last_msg_sender'] as String?,

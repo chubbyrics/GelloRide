@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../services/auth.dart';
 import 'auth_gate.dart';
+import 'terms_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
@@ -24,6 +25,10 @@ class _LoginScreenState extends State<LoginScreen> {
   final _password = TextEditingController();
   final _phone = TextEditingController();
   final _plate = TextEditingController();
+  final _vehicle = TextEditingController();
+  final _color = TextEditingController();
+  bool _agreed = false;
+  bool _agreeError = false;
   late bool _registering = widget.startRegistering;
   bool _hidden = true;
   bool _busy = false;
@@ -43,11 +48,18 @@ class _LoginScreenState extends State<LoginScreen> {
     _password.dispose();
     _phone.dispose();
     _plate.dispose();
+    _vehicle.dispose();
+    _color.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
-    if (!_form.currentState!.validate()) return;
+    final valid = _form.currentState!.validate();
+    if (_registering && !_agreed) {
+      setState(() => _agreeError = true);
+      return;
+    }
+    if (!valid) return;
     setState(() {
       _busy = true;
       _message = null;
@@ -61,6 +73,9 @@ class _LoginScreenState extends State<LoginScreen> {
           role: widget.role,
           phone: _phone.text,
           plate: _plate.text,
+          vehicle: _vehicle.text,
+          color: _color.text,
+          acceptTerms: _agreed,
         );
         if (!mounted) return;
         if (confirm) {
@@ -173,6 +188,26 @@ class _LoginScreenState extends State<LoginScreen> {
                 decoration: const InputDecoration(labelText: 'Plate number'),
               ),
               const SizedBox(height: 12),
+              TextFormField(
+                controller: _vehicle,
+                textCapitalization: TextCapitalization.words,
+                validator: _required,
+                decoration: const InputDecoration(
+                  labelText: 'Motorcycle model',
+                  hintText: 'Honda Click 125',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _color,
+                textCapitalization: TextCapitalization.words,
+                validator: _required,
+                decoration: const InputDecoration(
+                  labelText: 'Motorcycle color',
+                  hintText: 'Red',
+                ),
+              ),
+              const SizedBox(height: 12),
             ],
             TextFormField(
               controller: _password,
@@ -194,10 +229,19 @@ class _LoginScreenState extends State<LoginScreen> {
                 padding: const EdgeInsets.only(top: 12),
                 child: Text(
                   widget.role == Role.driver
-                      ? 'Next, you will take a selfie and a photo of your valid driver\'s license.'
+                      ? 'Next, you will add a selfie, your driver\'s license, the OR/CR and one valid government ID (National ID is fine).'
                       : 'Next, you will take a quick selfie so riders know who they are picking up.',
                   style: const TextStyle(color: Brand.muted),
                 ),
+              ),
+            if (_registering)
+              TermsCheck(
+                value: _agreed,
+                error: _agreeError && !_agreed,
+                onChanged: (v) => setState(() {
+                  _agreed = v;
+                  _agreeError = false;
+                }),
               ),
             if (_message != null)
               Padding(

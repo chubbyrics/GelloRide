@@ -48,6 +48,9 @@ const plateOf = (v: unknown, required: boolean) => {
 };
 export { plateOf };
 
+/** Bump this when the Terms and Conditions change, so everybody accepts again. */
+export const TERMS_VERSION = '2026-12';
+
 @Injectable()
 export class AuthService {
   private limiter = new Limiter();
@@ -69,15 +72,18 @@ export class AuthService {
     const password = text(b.password, 200, 'Password')!;
     if (!EMAIL.test(email)) throw new BadRequestException('Email is invalid.');
     if (password.length < 8) throw new BadRequestException('Password needs at least 8 characters.');
+    if (b.acceptTerms !== true) throw new BadRequestException('Please accept the Terms and Conditions to create an account.');
     const phone = phoneOf(b.phone);
     const plate = role === 'driver' ? plateOf(b.plate, true) : null;
+    const vehicle = role === 'driver' ? text(b.vehicle, 60, 'Motorcycle model') : null;
+    const color = role === 'driver' ? text(b.color, 30, 'Motorcycle color') : null;
     const hash = await bcrypt.hash(password, 10);
     let row: any;
     try {
       row = (
         await this.db.query(
-          'INSERT INTO users (email, password_hash, full_name, phone, role) VALUES ($1,$2,$3,$4,$5) RETURNING id, role, full_name, email',
-          [email, hash, name, phone, role],
+          'INSERT INTO users (email, password_hash, full_name, phone, role, terms_accepted_at, terms_version) VALUES ($1,$2,$3,$4,$5, now(), $6) RETURNING id, role, full_name, email',
+          [email, hash, name, phone, role, TERMS_VERSION],
         )
       ).rows[0];
     } catch (e: any) {
@@ -87,11 +93,7 @@ export class AuthService {
       throw e;
     }
     if (role === 'driver') {
-      await this.db.query('INSERT INTO drivers (user_id, vehicle, plate) VALUES ($1,$2,$3)', [
-        row.id,
-        text(b.vehicle, 60, 'Vehicle', false),
-        plate,
-      ]);
+      await this.db.query('INSERT INTO drivers (user_id, vehicle, plate, color) VALUES ($1,$2,$3,$4)', [row.id, vehicle, plate, color]);
     }
     return this.reply(row);
   }
@@ -155,18 +157,21 @@ export class AuthService {
 
   /** What the person still has to give us before they can use the app. */
   async me(user: AuthUser) {
-    const u = (await this.db.query('SELECT id, role, full_name, email, phone FROM users WHERE id = $1', [user.id])).rows[0];
+    const u = (await this.db.query('SELECT id, role, full_name, email, phone, terms_version FROM users WHERE id = $1', [user.id])).rows[0];
     if (!u) throw new UnauthorizedException('Please sign in.');
     const photos = (await this.db.query('SELECT kind FROM user_photos WHERE user_id = $1', [u.id])).rows.map((r: any) => r.kind);
     const needs: string[] = [];
+    let car: any = {};
+    if (u.terms_version !== TERMS_VERSION) needs.push('terms');
     if (!u.phone) needs.push('phone');
     if (!photos.includes('selfie')) needs.push('selfie');
     if (u.role === 'driver') {
-      if (!photos.includes('license')) needs.push('license');
-      const d = (await this.db.query('SELECT plate FROM drivers WHERE user_id = $1', [u.id])).rows[0];
-      if (!d?.plate) needs.push('plate');
+      for (const k of ['license', 'orcr', 'valid_id']) if (!photos.includes(k)) needs.push(k);
+      const d = (await this.db.query('SELECT plate, vehicle, color FROM drivers WHERE user_id = $1', [u.id])).rows[0];
+      if (!d?.plate || !d?.vehicle || !d?.color) needs.push('vehicle');
+      car = { plate: d?.plate ?? '', vehicle: d?.vehicle ?? '', color: d?.color ?? '' };
     }
-    return { id: u.id, role: u.role, name: u.full_name, email: u.email, phone: u.phone, needs };
+    return { id: u.id, role: u.role, name: u.full_name, email: u.email, phone: u.phone, needs, photos, ...car };
   }
 
   async setPhone(user: AuthUser, b: any) {
@@ -174,14 +179,21 @@ export class AuthService {
     return this.me(user);
   }
 
-  async setPlate(user: AuthUser, b: any) {
-    const plate = plateOf(b.plate, true);
-    const r = await this.db.query('UPDATE drivers SET plate = $1, vehicle = COALESCE($2, vehicle) WHERE user_id = $3 RETURNING user_id', [
-      plate,
-      text(b.vehicle, 60, 'Vehicle', false),
+  /** Plate, motorcycle model and colour, which customers see when a rider accepts. */
+  async setVehicle(user: AuthUser, b: any) {
+    const r = await this.db.query('UPDATE drivers SET plate = $1, vehicle = $2, color = $3 WHERE user_id = $4 RETURNING user_id', [
+      plateOf(b.plate, true),
+      text(b.vehicle, 60, 'Motorcycle model'),
+      text(b.color, 30, 'Motorcycle color'),
       user.id,
     ]);
-    if (!r.rows.length) throw new BadRequestException('Only drivers have a plate number.');
+    if (!r.rows.length) throw new BadRequestException('Only drivers have a motorcycle.');
+    return this.me(user);
+  }
+
+  async acceptTerms(user: AuthUser, b: any) {
+    if (b.accept !== true) throw new BadRequestException('Please accept the Terms and Conditions.');
+    await this.db.query('UPDATE users SET terms_accepted_at = now(), terms_version = $1 WHERE id = $2', [TERMS_VERSION, user.id]);
     return this.me(user);
   }
 }
@@ -196,5 +208,6 @@ export class AuthController {
   @Public() @Post('auth/google') google(@Body() b: any) { return this.auth.google(b ?? {}); }
   @Get('me') me(@Req() req: any) { return this.auth.me(req.user); }
   @Put('me/phone') phone(@Req() req: any, @Body() b: any) { return this.auth.setPhone(req.user, b ?? {}); }
-  @Roles('driver') @Put('me/plate') plate(@Req() req: any, @Body() b: any) { return this.auth.setPlate(req.user, b ?? {}); }
+  @Roles('driver') @Put('me/vehicle') vehicle(@Req() req: any, @Body() b: any) { return this.auth.setVehicle(req.user, b ?? {}); }
+  @Put('me/terms') terms(@Req() req: any, @Body() b: any) { return this.auth.acceptTerms(req.user, b ?? {}); }
 }

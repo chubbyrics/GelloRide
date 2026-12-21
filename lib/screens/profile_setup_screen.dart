@@ -4,9 +4,10 @@ import 'package:image_picker/image_picker.dart';
 import '../core/theme.dart';
 import '../services/auth.dart';
 import 'auth_gate.dart';
+import 'terms_screen.dart';
 
-/// Asks for whatever is still missing: mobile number, selfie, and for drivers
-/// the plate number and a photo of the driver's license.
+/// Asks for whatever is still missing: Terms, mobile number, selfie, and for
+/// drivers the motorcycle details, license, OR/CR and a valid government ID.
 class ProfileSetupScreen extends StatefulWidget {
   const ProfileSetupScreen({super.key, required this.session});
   final Session session;
@@ -19,6 +20,9 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   late List<String> _needs = List.of(widget.session.needs);
   final _phone = TextEditingController();
   final _plate = TextEditingController();
+  final _vehicle = TextEditingController();
+  final _color = TextEditingController();
+  bool _agreed = false;
   String? _busy;
   String? _error;
 
@@ -28,6 +32,8 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   void dispose() {
     _phone.dispose();
     _plate.dispose();
+    _vehicle.dispose();
+    _color.dispose();
     super.dispose();
   }
 
@@ -68,7 +74,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   }
 
   Future<void> _photo(String kind, ImageSource source) => _run(kind, () async {
-    final big = kind == 'license';
+    final big = kind != 'selfie';
     final XFile? shot;
     try {
       shot = await ImagePicker().pickImage(
@@ -165,6 +171,25 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
             style: const TextStyle(color: Brand.muted),
           ),
           const SizedBox(height: 18),
+          if (_needs.contains('terms'))
+            _card(
+              key: 'terms',
+              icon: Icons.gavel,
+              title: 'Terms and Conditions',
+              help: 'Please read and agree to continue.',
+              children: [
+                TermsCheck(
+                  value: _agreed,
+                  onChanged: (v) => setState(() => _agreed = v),
+                ),
+                FilledButton(
+                  onPressed: busy || !_agreed
+                      ? null
+                      : () => _run('terms', Auth.acceptTerms),
+                  child: const Text('Agree and continue'),
+                ),
+              ],
+            ),
           if (_needs.contains('phone'))
             _card(
               key: 'phone',
@@ -189,12 +214,12 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                 ),
               ],
             ),
-          if (_needs.contains('plate'))
+          if (_needs.contains('vehicle'))
             _card(
-              key: 'plate',
-              icon: Icons.pin,
-              title: 'Plate number',
-              help: 'The plate of the motorcycle or vehicle you drive.',
+              key: 'vehicle',
+              icon: Icons.two_wheeler,
+              title: 'Your motorcycle',
+              help: 'Customers see this when you accept their booking.',
               children: [
                 TextField(
                   controller: _plate,
@@ -202,11 +227,36 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                   decoration: const InputDecoration(labelText: 'Plate number'),
                 ),
                 const SizedBox(height: 10),
+                TextField(
+                  controller: _vehicle,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(
+                    labelText: 'Motorcycle model',
+                    hintText: 'Honda Click 125',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _color,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(
+                    labelText: 'Motorcycle color',
+                    hintText: 'Red',
+                  ),
+                ),
+                const SizedBox(height: 10),
                 FilledButton(
                   onPressed: busy
                       ? null
-                      : () => _run('plate', () => Auth.setPlate(_plate.text)),
-                  child: const Text('Save plate'),
+                      : () => _run(
+                          'vehicle',
+                          () => Auth.setVehicle(
+                            _plate.text,
+                            _vehicle.text,
+                            _color.text,
+                          ),
+                        ),
+                  child: const Text('Save motorcycle'),
                 ),
               ],
             ),
@@ -248,6 +298,42 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                 ),
               ],
             ),
+          for (final d in const [
+            (
+              'orcr',
+              Icons.description,
+              'OR/CR',
+              'A clear photo of the motorcycle\'s Official Receipt and Certificate of Registration.',
+            ),
+            (
+              'valid_id',
+              Icons.credit_card,
+              'Valid government ID',
+              'Any valid ID with your photo, such as the National ID, UMID, passport or postal ID.',
+            ),
+          ])
+            if (_needs.contains(d.$1))
+              _card(
+                key: d.$1,
+                icon: d.$2,
+                title: d.$3,
+                help: d.$4,
+                children: [
+                  FilledButton.icon(
+                    onPressed: busy
+                        ? null
+                        : () => _photo(d.$1, ImageSource.camera),
+                    icon: const Icon(Icons.photo_camera),
+                    label: const Text('Take a photo'),
+                  ),
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => _photo(d.$1, ImageSource.gallery),
+                    child: const Text('Choose from my photos'),
+                  ),
+                ],
+              ),
           if (_error != null)
             Padding(
               padding: const EdgeInsets.only(top: 4),
