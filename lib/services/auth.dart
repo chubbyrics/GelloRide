@@ -245,7 +245,7 @@ class Auth {
   }
 
   /// Signs in with a Google account. The server checks the Google token.
-  static Future<void> google() async {
+  static Future<void> google({Role role = Role.customer}) async {
     if (!isOnline) {
       throw const AuthError(
         'Google sign-in needs the server to be connected first.',
@@ -272,7 +272,7 @@ class Auth {
     if (idToken == null) {
       throw const AuthError('Google did not give a sign-in token.');
     }
-    await _online('/auth/google', {'idToken': idToken});
+    await _online('/auth/google', {'idToken': idToken, 'app': role.name});
   }
 
   static Future<void> logout() async {

@@ -144,13 +144,17 @@ export class AuthService {
     const email = String(p.email).toLowerCase();
     let u = (await this.db.query('SELECT id, role, full_name, email, blocked FROM users WHERE google_sub = $1 OR lower(email) = $2', [p.sub, email])).rows[0];
     if (u?.blocked) throw new UnauthorizedException('This account is on hold. Please contact GelloRide.');
+    const side = b.app === 'driver' ? 'driver' : 'customer';
+    if (u && u.role !== side) throw new UnauthorizedException('This account cannot sign in here.');
     if (!u) {
       u = (
         await this.db.query(
-          "INSERT INTO users (email, google_sub, full_name, role) VALUES ($1,$2,$3,'customer') RETURNING id, role, full_name, email",
-          [email, p.sub, String(p.name || email).slice(0, 100)],
+          'INSERT INTO users (email, google_sub, full_name, role) VALUES ($1,$2,$3,$4) RETURNING id, role, full_name, email',
+          [email, p.sub, String(p.name || email).slice(0, 100), side],
         )
       ).rows[0];
+      // A new rider starts as pending and fills in the motorcycle and documents next.
+      if (side === 'driver') await this.db.query('INSERT INTO drivers (user_id) VALUES ($1)', [u.id]);
     } else {
       await this.db.query('UPDATE users SET google_sub = COALESCE(google_sub, $1) WHERE id = $2', [p.sub, u.id]);
     }

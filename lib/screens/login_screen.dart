@@ -97,6 +97,21 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _google() async {
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      await Auth.google(role: widget.role);
+      if (mounted) restart(context);
+    } on AuthError catch (e) {
+      _fail(e.message);
+    } catch (_) {
+      _fail('Google sign-in failed. Please try again.');
+    }
+  }
+
   void _fail(String message) {
     if (!mounted) return;
     setState(() {
@@ -256,6 +271,26 @@ class _LoginScreenState extends State<LoginScreen> {
               onPressed: _busy ? null : _submit,
               child: Text(_registering ? 'Sign up' : 'Log in'),
             ),
+            if (!_isCustomer && isOnline) ...[
+              const SizedBox(height: 4),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _google,
+                icon: const Text(
+                  'G',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+                ),
+                label: const Text('Continue with Google'),
+              ),
+              if (_registering)
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Text(
+                    'With Google you will add your mobile number, motorcycle and documents next.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Brand.muted),
+                  ),
+                ),
+            ],
             if (_canRegister)
               TextButton(
                 onPressed: () => setState(() {
