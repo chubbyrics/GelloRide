@@ -360,4 +360,55 @@ describe('GelloRide API on Postgres', () => {
     }
     assert.equal((await call('POST', '/payments/checkout', { bookingId, method: 'gcash' }, cust)).status, 400);
   });
+
+  it('gives the admin sales, monitoring and user management', async () => {
+    assert.equal((await call('GET', '/admin/sales', undefined, cust)).status, 403);
+    // Users: create, list, edit, block, delete.
+    const made = await call('POST', '/admin/users', { role: 'customer', name: 'Frequent Cancel', email: 'fc@x.ph', phone: '09175551111', password: 'password1' }, admin);
+    assert.equal(made.status, 201);
+    assert.equal((await call('POST', '/admin/users', { role: 'customer', name: 'Dup', email: 'fc@x.ph', phone: '09175551111', password: 'password1' }, admin)).status, 409);
+    const fc = made.json.id;
+    const drv2 = (await call('POST', '/admin/users', { role: 'driver', name: 'Low Star', email: 'ls@x.ph', phone: '09175552222', password: 'password1', plate: 'XYZ 987', vehicle: 'Yamaha', color: 'Blue' }, admin)).json.id;
+    assert.equal((await call('GET', '/admin/users?role=driver&q=low', undefined, admin)).json.length, 1);
+    assert.equal((await call('PATCH', `/admin/users/${drv2}`, { color: 'Black', name: 'Low Star R' }, admin)).status, 200);
+    assert.equal((await call('GET', '/admin/drivers', undefined, admin)).json.find((d: any) => d.id === drv2).color, 'Black');
+
+    const ins = (cid: string, did: string | null, status: string, rating: number | null, after = false) =>
+      lite.query(
+        `INSERT INTO bookings (customer_id, driver_id, service, pickup_label, pickup_lat, pickup_lng, drop_label, drop_lat, drop_lng, km, fare, status, rating, cancelled_after_accept)
+         VALUES ($1,$2,'sakay','A',10.1,124.8,'B',10.2,124.9,3,60,$3,$4,$5)`,
+        [cid, did, status, rating, after],
+      );
+    for (let i = 0; i < 3; i++) await ins(fc, i === 0 ? drv2 : null, 'cancelled', null, i === 0);
+    await ins(fc, drv2, 'completed', 2);
+    await ins(fc, drv2, 'completed', 1);
+    await ins(fc, drv2, 'completed', 3);
+    const mon = (await call('GET', '/admin/monitoring', undefined, admin)).json;
+    assert.equal(mon.lowRiders.find((r: any) => r.id === drv2).avg_rating, 2);
+    const c = mon.cancellers.find((r: any) => r.id === fc);
+    assert.equal(c.cancels_30d, 3);
+    assert.equal(c.after_accept, 1);
+    assert.ok(!mon.cancellers.some((r: any) => r.id === driverId));
+
+    const sales = (await call('GET', '/admin/sales?days=7', undefined, admin)).json;
+    assert.equal(sales.series.length, 7);
+    assert.ok(sales.totals.all_time >= 180);
+    assert.ok(sales.topDrivers.length >= 1);
+
+    // Blocked customers cannot log in, and people with bookings cannot be deleted.
+    assert.equal((await call('POST', '/auth/login', { email: 'fc@x.ph', password: 'password1' })).status, 201);
+    assert.equal((await call('PATCH', `/admin/users/${fc}`, { blocked: true }, admin)).status, 200);
+    assert.equal((await call('POST', '/auth/login', { email: 'fc@x.ph', password: 'password1' })).status, 401);
+    assert.equal((await call('DELETE', `/admin/users/${fc}`, undefined, admin)).status, 400);
+    const empty = (await call('POST', '/admin/users', { role: 'customer', name: 'Empty', email: 'e@x.ph', phone: '09175553333', password: 'password1' }, admin)).json.id;
+    assert.equal((await call('DELETE', `/admin/users/${empty}`, undefined, admin)).status, 200);
+
+    // Customer cancel and driver give-up are recorded.
+    const b = (await call('POST', '/bookings', { service: 'sakay', km: 3, pickup, drop }, other)).json;
+    assert.equal((await call('POST', `/bookings/${b.id}/cancel`, undefined, other)).status, 201);
+    const row = (await lite.query('SELECT cancelled_by FROM bookings WHERE id = $1', [b.id])).rows[0] as any;
+    assert.equal(row.cancelled_by, 'customer');
+    const b2 = (await call('POST', '/bookings', { service: 'sakay', km: 3, pickup, drop }, other)).json;
+    assert.equal((await call('POST', `/admin/bookings/${b2.id}/cancel`, undefined, admin)).status, 201);
+  });
 });

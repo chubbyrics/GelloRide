@@ -113,7 +113,7 @@ export class AuthService {
     const key = `${ip}|${email}`;
     if (this.limiter.blocked(key)) throw new HttpException('Too many attempts. Try again later.', 429);
     const u = (
-      await this.db.query('SELECT id, role, full_name, email, password_hash FROM users WHERE lower(email) = $1', [email])
+      await this.db.query('SELECT id, role, full_name, email, password_hash, blocked FROM users WHERE lower(email) = $1', [email])
     ).rows[0];
     const ok = u?.password_hash ? await bcrypt.compare(password, u.password_hash) : false;
     if (!ok) {
@@ -121,6 +121,7 @@ export class AuthService {
       throw new UnauthorizedException('Wrong email or password.');
     }
     this.limiter.clear(key);
+    if (u.blocked) throw new UnauthorizedException('This account is on hold. Please contact GelloRide.');
     // Optional: the app says which side it is, so a passenger cannot sign in to the rider app.
     if (b.app && b.app !== u.role) throw new UnauthorizedException('This account cannot sign in here.');
     return this.reply(u);
@@ -141,7 +142,8 @@ export class AuthService {
     }
     if (!p?.sub || !p.email || !p.email_verified) throw new UnauthorizedException('Google account not verified.');
     const email = String(p.email).toLowerCase();
-    let u = (await this.db.query('SELECT id, role, full_name, email FROM users WHERE google_sub = $1 OR lower(email) = $2', [p.sub, email])).rows[0];
+    let u = (await this.db.query('SELECT id, role, full_name, email, blocked FROM users WHERE google_sub = $1 OR lower(email) = $2', [p.sub, email])).rows[0];
+    if (u?.blocked) throw new UnauthorizedException('This account is on hold. Please contact GelloRide.');
     if (!u) {
       u = (
         await this.db.query(
@@ -157,8 +159,8 @@ export class AuthService {
 
   /** What the person still has to give us before they can use the app. */
   async me(user: AuthUser) {
-    const u = (await this.db.query('SELECT id, role, full_name, email, phone, terms_version FROM users WHERE id = $1', [user.id])).rows[0];
-    if (!u) throw new UnauthorizedException('Please sign in.');
+    const u = (await this.db.query('SELECT id, role, full_name, email, phone, terms_version, blocked FROM users WHERE id = $1', [user.id])).rows[0];
+    if (!u || u.blocked) throw new UnauthorizedException('Please sign in.');
     const photos = (await this.db.query('SELECT kind FROM user_photos WHERE user_id = $1', [u.id])).rows.map((r: any) => r.kind);
     const needs: string[] = [];
     let car: any = {};

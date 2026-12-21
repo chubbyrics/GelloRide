@@ -10,6 +10,21 @@
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;z-index:2000;padding:16px}.modal img{max-width:100%;max-height:90vh;border-radius:8px;background:#fff}
 #placeMap{height:320px;border-radius:12px;margin:8px 0}
 .inline{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.inline input{flex:1;min-width:140px}
+.bars{display:flex;align-items:flex-end;gap:3px;height:150px;margin-top:8px}
+.bars div{flex:1;background:var(--blue);border-radius:4px 4px 0 0;min-height:2px;opacity:.85}
+.bars div:hover{opacity:1}
+.axis{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:4px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-bottom:16px}
+.hbar{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:14px}.hbar i{display:block;height:10px;border-radius:5px;background:var(--sky)}
+.hbar span{min-width:84px}.hbar b{margin-left:auto}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}.toolbar input{flex:1;min-width:160px;width:auto}
+.formcard{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;width:100%;max-width:420px;max-height:92vh;overflow:auto}
+.formcard h2{font-size:18px}
+.actions{display:flex;gap:6px;flex-wrap:wrap}.actions button{padding:4px 10px}
+button.danger{border-color:var(--accent);color:var(--accent)}
+h3{margin:0 0 4px;font-size:16px}
+.big{font-size:30px;font-weight:800}
+.note{background:var(--ice);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:14px}
 :root{--deep:#34495F;--blue:#4F6D92;--sky:#7FA8B4;--ice:#E3EDEA;--muted:#66778A;--accent:#C9775A;--peach:#F8E3CC;--bg:#F4F5EE;--card:#fff;--line:#dde3e0}
 @media (prefers-color-scheme:dark){:root{--deep:#e8eef3;--blue:#8fb0d6;--sky:#7FA8B4;--ice:#223039;--muted:#9fb0bf;--accent:#e59478;--peach:#3b3026;--bg:#141b21;--card:#1b252d;--line:#2c3a44}}
 *{box-sizing:border-box}
@@ -65,8 +80,10 @@ label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
   <header>
     <div class="brand">Gello<b>Ride</b> Admin</div>
     <nav id="tabs">
-      <button data-tab="dash" class="on">Dashboard</button>
+      <button data-tab="dash" class="on">Sales</button>
+      <button data-tab="monitor">Watchlist</button>
       <button data-tab="drivers">Drivers</button>
+      <button data-tab="customers">Customers</button>
       <button data-tab="bookings">Bookings</button>
       <button data-tab="places">Places</button>
     </nav>
@@ -75,7 +92,9 @@ label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
   <main>
     <div id="msg" class="msg" role="alert"></div>
     <section id="dash"></section>
+    <section id="monitor" class="hide"></section>
     <section id="drivers" class="hide"></section>
+    <section id="customers" class="hide"></section>
     <section id="bookings" class="hide"></section>
     <section id="places" class="hide"></section>
   </main>
@@ -161,42 +180,166 @@ label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
     const t = e.target.closest('button'); if (!t) return;
     tab = t.dataset.tab;
     for (const b of $('tabs').children) b.classList.toggle('on', b === t);
-    for (const id of ['dash', 'drivers', 'bookings', 'places']) $(id).classList.toggle('hide', id !== tab);
+    for (const id of ['dash', 'monitor', 'drivers', 'customers', 'bookings', 'places']) $(id).classList.toggle('hide', id !== tab);
     refresh();
   });
 
   function start() {
     $('login').classList.add('hide'); $('app').classList.remove('hide');
-    refresh(); clearInterval(timer); timer = setInterval(refresh, 15000);
+    refresh(); clearInterval(timer); timer = setInterval(() => refresh(true), 15000);
   }
 
-  async function refresh() {
+  async function refresh(auto) {
+    // The 15-second refresh must not wipe a form or search that is being used.
+    if (auto && (document.querySelector('.modal') || (document.activeElement && document.activeElement.tagName === 'INPUT'))) return;
     try {
       showMsg('');
       if (tab === 'dash') await renderDash();
+      else if (tab === 'monitor') await renderMonitor();
       else if (tab === 'drivers') await renderDrivers();
+      else if (tab === 'customers') await renderCustomers();
       else if (tab === 'places') await renderPlaces();
       else await renderBookings();
     } catch (err) { showMsg(err.message); }
   }
 
+  let salesDays = 30;
+  const short = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-PH', { month: 'short', day: 'numeric' });
+
+  function hbars(rows, label) {
+    const max = Math.max(1, ...rows.map((r) => r.sales));
+    return rows.length ? rows.map((r) => el('div', { class: 'hbar' }, el('span', {}, label(r)),
+      el('i', { style: 'width:' + Math.max(4, Math.round(r.sales / max * 100)) + 'px;max-width:45%' }), el('b', {}, peso(r.sales)))) : el('p', { class: 'muted' }, 'No completed trips yet.');
+  }
+
   async function renderDash() {
-    const s = await api('GET', '/admin/stats');
+    const [s, v] = await Promise.all([api('GET', '/admin/stats'), api('GET', '/admin/sales?days=' + salesDays)]);
     const stat = (label, value, warn) => el('div', { class: 'card stat' + (warn && value > 0 ? ' warn' : '') }, el('b', {}, String(value)), el('span', {}, label));
-    const status = Object.fromEntries((s.bookings_by_status || []).map((r) => [r.status, r.n]));
+    const max = Math.max(1, ...v.series.map((d) => d.sales));
+    const bars = el('div', { class: 'bars' }, v.series.map((d) =>
+      el('div', { style: 'height:' + Math.max(1, Math.round(d.sales / max * 100)) + '%', title: short(d.day) + ': ' + peso(d.sales) + ' · ' + d.trips + ' trips' })));
+    const range = el('select', { onchange: (e) => { salesDays = Number(e.target.value); refresh(); } },
+      [7, 14, 30, 60, 90].map((n) => el('option', { value: n }, 'Last ' + n + ' days')));
+    range.value = String(salesDays);
+    const f = v.funnel, pct = f.booked ? Math.round(f.completed / f.booked * 100) : 0;
+    const sumRange = v.series.reduce((a, d) => a + d.sales, 0);
     $('dash').replaceChildren(
       el('div', { class: 'grid' },
-        stat('Drivers online', s.drivers_online),
-        stat('Approved drivers', s.drivers),
-        stat('Drivers waiting for approval', s.drivers_waiting, true),
-        stat('Customers', s.customers),
-        stat('Completed fares', peso(s.fares_completed)),
-        stat('Paid online', peso(s.online_paid)),
-        stat('Refunds to give', s.refunds_due, true),
-        stat('Payments to review', s.payments_to_review, true)),
-      el('div', { class: 'card' }, el('h2', { style: 'font-size:16px;margin-bottom:8px' }, 'Bookings by status'),
-        el('div', {}, ['pending', 'accepted', 'arrived', 'ongoing', 'completed', 'cancelled'].map((k) =>
-          el('span', { class: 'pill', style: 'margin:0 6px 6px 0' }, k + ': ' + (status[k] || 0))))));
+        stat('Sales today', peso(v.totals.today)), stat('Last 7 days', peso(v.totals.week)),
+        stat('Last 30 days', peso(v.totals.month)), stat('All time', peso(v.totals.all_time)),
+        stat('Average fare', peso(v.totals.avg_fare)), stat('Average trip', v.totals.avg_km + ' km')),
+      el('div', { class: 'card', style: 'margin-bottom:16px' },
+        el('div', { class: 'row', style: 'margin-bottom:0;justify-content:space-between' },
+          el('div', {}, el('h3', {}, 'Sales per day'), el('span', { class: 'muted' }, 'Completed trips · ' + peso(sumRange) + ' in this range')), range),
+        bars, el('div', { class: 'axis' }, el('span', {}, short(v.series[0].day)), el('span', {}, short(v.series[v.series.length - 1].day)))),
+      el('div', { class: 'two' },
+        el('div', { class: 'card' }, el('h3', {}, 'By service'), hbars(v.byService, (r) => r.service + ' (' + r.trips + ')')),
+        el('div', { class: 'card' }, el('h3', {}, 'By payment'), hbars(v.byPayment, (r) => r.method + ' (' + r.trips + ')')),
+        el('div', { class: 'card' }, el('h3', {}, 'Top riders'),
+          v.topDrivers.length ? v.topDrivers.map((d) => el('div', { class: 'hbar' }, el('span', { style: 'min-width:0;flex:1' }, d.full_name + ' · ' + d.trips + ' trips' + (d.rating ? ' · ★' + d.rating : '')), el('b', {}, peso(d.sales))))
+            : el('p', { class: 'muted' }, 'No completed trips yet.')),
+        el('div', { class: 'card' }, el('h3', {}, 'Bookings in this range'),
+          el('div', { class: 'big' }, pct + '%'), el('span', { class: 'muted' }, 'completed (' + f.completed + ' of ' + f.booked + '; ' + f.cancelled + ' cancelled)'))),
+      el('div', { class: 'grid' },
+        stat('Drivers online', s.drivers_online), stat('Approved drivers', s.drivers),
+        stat('Drivers waiting for approval', s.drivers_waiting, true), stat('Customers', s.customers),
+        stat('Paid online', peso(s.online_paid)), stat('Refunds to give', s.refunds_due, true), stat('Payments to review', s.payments_to_review, true)));
+  }
+
+  // A small form in a pop-up. fields: [{ key, label, type, value, placeholder }]
+  function formModal(title, fields, save, saveLabel) {
+    const inputs = fields.map((f) => el('input', { type: f.type || 'text', value: f.value ?? '', placeholder: f.placeholder || '', autocomplete: 'off' }));
+    const err = el('div', { class: 'msg', role: 'alert' });
+    const close = () => m.remove();
+    const m = el('div', { class: 'modal', onclick: (e) => { if (e.target === m) close(); } },
+      el('form', { class: 'formcard', onsubmit: async (e) => {
+        e.preventDefault();
+        const body = {};
+        fields.forEach((f, i) => { if (f.type === 'password' && !inputs[i].value) return; body[f.key] = inputs[i].value; });
+        btn.disabled = true;
+        try { await save(body); close(); refresh(); } catch (ex) { err.textContent = ex.message; btn.disabled = false; }
+      } },
+        el('h2', {}, title),
+        fields.map((f, i) => [el("label", {}, f.label), inputs[i]]).flat(), err,
+        el('div', { class: 'actions', style: 'margin-top:14px' }, (() => { return null; })())));
+    const btn = el('button', { class: 'btn' }, saveLabel || 'Save');
+    const cancel = el('button', { class: 'btn ghost', type: 'button', onclick: close }, 'Cancel');
+    m.querySelector('.actions').append(btn, cancel);
+    document.body.append(m);
+    if (inputs[0]) inputs[0].focus();
+  }
+
+  const userFields = (u, driver) => [
+    { key: 'name', label: 'Full name', value: u && u.full_name },
+    { key: 'email', label: 'Email', type: 'email', value: u && u.email },
+    { key: 'phone', label: 'Mobile number', value: u && u.phone, placeholder: '09171234567' },
+    ...(driver ? [
+      { key: 'plate', label: 'Plate number', value: u && u.plate },
+      { key: 'vehicle', label: 'Motorcycle model', value: u && u.vehicle, placeholder: 'Honda Click 125' },
+      { key: 'color', label: 'Motorcycle color', value: u && u.color }] : []),
+    { key: 'password', label: u ? 'New password (leave empty to keep)' : 'Password (at least 8 characters)', type: 'password' },
+  ];
+  const addUser = (role) => formModal(role === 'driver' ? 'Add a driver' : 'Add a customer', userFields(null, role === 'driver'),
+    (b) => api('POST', '/admin/users', { ...b, role }), 'Add');
+  const editUser = (u, driver) => formModal('Edit ' + (u.full_name || 'user'), userFields(u, driver), (b) => api('PATCH', '/admin/users/' + encodeURIComponent(u.id), b));
+  async function setBlocked(u, blocked) {
+    if (!confirm((blocked ? 'Block ' : 'Unblock ') + (u.full_name || 'this account') + '?' + (blocked ? ' They will not be able to log in or book.' : ''))) return;
+    try { await api('PATCH', '/admin/users/' + encodeURIComponent(u.id), { blocked }); } catch (err) { showMsg(err.message); }
+    refresh();
+  }
+  async function deleteUser(u) {
+    if (!confirm('Delete ' + (u.full_name || 'this account') + ' for good? This cannot be undone.')) return;
+    try { await api('DELETE', '/admin/users/' + encodeURIComponent(u.id)); } catch (err) { showMsg(err.message); }
+    refresh();
+  }
+
+  async function renderMonitor() {
+    const m = await api('GET', '/admin/monitoring');
+    const act = async (id, what) => { try { await api('POST', '/admin/drivers/' + encodeURIComponent(id) + '/' + what); } catch (err) { showMsg(err.message); } refresh(); };
+    const table = (heads, rows, empty) => rows.length ? el('div', { class: 'scroll' }, el('table', {},
+      el('thead', {}, el('tr', {}, heads.map((h) => el('th', {}, h)))), el('tbody', {}, rows))) : el('p', { class: 'muted' }, empty);
+    const r = m.rule;
+    $('monitor').replaceChildren(
+      el('div', { class: 'note' }, 'Watchlist for the last ' + r.days + ' days. Riders appear with ' + r.minRatings + '+ ratings averaging under ' + r.lowBelow + ' stars, or ' + r.dropouts + '+ dropped jobs. Customers appear with ' + r.cancels + '+ cancellations, or ' + r.cancelPct + '%+ of their bookings cancelled.'),
+      el('div', { class: 'card', style: 'margin-bottom:16px' }, el('h3', {}, 'Low-rated riders'),
+        table(['Rider', 'Mobile', 'Average', 'Ratings', '1–2 stars', 'Dropped jobs', 'Status', ''],
+          m.lowRiders.map((d) => el('tr', {}, el('td', {}, d.full_name), el('td', {}, d.phone || ''),
+            el('td', {}, el('span', { class: 'pill bad' }, '★ ' + d.avg_rating)), el('td', {}, String(d.ratings)), el('td', {}, String(d.bad_ratings)),
+            el('td', {}, String(d.dropouts_30d)), el('td', {}, el('span', { class: 'pill' }, d.status)),
+            el('td', {}, d.status === 'approved' ? el('button', { class: 'btn ghost danger', onclick: () => confirm('Suspend ' + d.full_name + '?') && act(d.id, 'suspend') }, 'Suspend') : ''))),
+          'No low-rated riders. Good.')),
+      el('div', { class: 'card', style: 'margin-bottom:16px' }, el('h3', {}, 'Riders who keep dropping jobs'),
+        table(['Rider', 'Mobile', 'Dropped (30 days)', 'Status', ''],
+          m.dropouts.map((d) => el('tr', {}, el('td', {}, d.full_name), el('td', {}, d.phone || ''), el('td', {}, String(d.dropouts_30d)),
+            el('td', {}, el('span', { class: 'pill' }, d.status)),
+            el('td', {}, d.status === 'approved' ? el('button', { class: 'btn ghost danger', onclick: () => confirm('Suspend ' + d.full_name + '?') && act(d.id, 'suspend') }, 'Suspend') : ''))),
+          'Nobody is dropping jobs.')),
+      el('div', { class: 'card' }, el('h3', {}, 'Customers who cancel a lot'),
+        table(['Customer', 'Mobile', 'Bookings', 'Cancelled', 'After rider accepted', 'Rate', ''],
+          m.cancellers.map((c) => el('tr', {}, el('td', {}, c.full_name, c.blocked ? el('span', { class: 'pill bad', style: 'margin-left:6px' }, 'Blocked') : ''), el('td', {}, c.phone || ''),
+            el('td', {}, String(c.bookings_30d)), el('td', {}, String(c.cancels_30d)), el('td', {}, String(c.after_accept)),
+            el('td', {}, el('span', { class: 'pill bad' }, c.cancel_pct + '%')),
+            el('td', {}, el('button', { class: 'btn ghost ' + (c.blocked ? '' : 'danger'), onclick: () => setBlocked(c, !c.blocked) }, c.blocked ? 'Unblock' : 'Block')))),
+          'No frequent cancellers.')));
+  }
+
+  let customerSearch = '';
+  async function renderCustomers() {
+    const list = await api('GET', '/admin/users?role=customer' + (customerSearch ? '&q=' + encodeURIComponent(customerSearch) : ''));
+    const q = el('input', { type: 'search', placeholder: 'Search name, email or mobile', value: customerSearch,
+      onkeydown: (e) => { if (e.key === 'Enter') { customerSearch = e.target.value.trim(); refresh(); } } });
+    const rows = list.map((u) => el('tr', {}, el('td', {}, u.full_name, u.blocked ? el('span', { class: 'pill bad', style: 'margin-left:6px' }, 'Blocked') : ''),
+      el('td', {}, u.email || ''), el('td', {}, u.phone || ''), el('td', {}, String(u.bookings)), el('td', {}, String(u.cancels)),
+      el('td', {}, u.has_selfie ? el('button', { class: 'btn ghost', style: 'padding:4px 8px', onclick: () => viewPhoto(u.id, 'selfie') }, 'Selfie') : el('span', { class: 'pill bad' }, 'No selfie')),
+      el('td', {}, el('div', { class: 'actions' },
+        el('button', { class: 'btn ghost', onclick: () => editUser(u, false) }, 'Edit'),
+        el('button', { class: 'btn ghost', onclick: () => setBlocked(u, !u.blocked) }, u.blocked ? 'Unblock' : 'Block'),
+        el('button', { class: 'btn ghost danger', onclick: () => deleteUser(u) }, 'Delete')))));
+    $('customers').replaceChildren(el('div', { class: 'card' },
+      el('div', { class: 'toolbar' }, q, el('button', { class: 'btn ghost', onclick: () => { customerSearch = q.value.trim(); refresh(); } }, 'Search'),
+        el('button', { class: 'btn', onclick: () => addUser('customer') }, '+ Add customer')),
+      list.length ? el('div', { class: 'scroll' }, el('table', {},
+        el('thead', {}, el('tr', {}, ['Name', 'Email', 'Mobile', 'Bookings', 'Cancelled', 'Photo', ''].map((h) => el('th', {}, h)))), el('tbody', {}, rows))) : el('p', { class: 'muted' }, 'No customers found.')));
   }
 
   async function renderDrivers() {
@@ -216,13 +359,17 @@ label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
       el('td', {}, photoBtn(d, 'selfie', 'Selfie', d.has_selfie), photoBtn(d, 'license', 'License', d.has_license), photoBtn(d, 'orcr', 'OR/CR', d.has_orcr), photoBtn(d, 'valid_id', 'Valid ID', d.has_valid_id)),
       el('td', {}, el('span', { class: 'pill ' + (d.status === 'approved' ? 'ok' : 'bad') },
         d.status === 'approved' ? (d.online ? 'Online' : 'Offline') : d.status === 'suspended' ? 'Suspended' : 'Waiting')),
-      el('td', {}, d.status === 'approved'
-        ? el('button', { class: 'btn ghost', onclick: (e) => act(d.id, 'suspend', e.target) }, 'Suspend')
-        : complete(d)
-          ? el('button', { class: 'btn', onclick: (e) => act(d.id, 'approve', e.target) }, 'Approve')
-          : el('span', { class: 'muted' }, 'Profile not finished'))));
+      el('td', {}, el('div', { class: 'actions' },
+        d.status === 'approved'
+          ? el('button', { class: 'btn ghost', onclick: (e) => act(d.id, 'suspend', e.target) }, 'Suspend')
+          : complete(d)
+            ? el('button', { class: 'btn', onclick: (e) => act(d.id, 'approve', e.target) }, 'Approve')
+            : el('span', { class: 'muted' }, 'Profile not finished'),
+        el('button', { class: 'btn ghost', onclick: () => editUser(d, true) }, 'Edit'),
+        el('button', { class: 'btn ghost danger', onclick: () => deleteUser(d) }, 'Delete')))));
     $('drivers').replaceChildren(el('div', { class: 'card' },
-      el('p', { class: 'muted', style: 'margin-top:0' }, 'Check the selfie, driver license, OR/CR and valid ID before approving. Pictures are private: only admins can open them.'),
+      el('div', { class: 'toolbar' }, el('span', { class: 'muted', style: 'flex:1' }, 'Check the selfie, driver license, OR/CR and valid ID before approving. Pictures are private: only admins can open them.'),
+        el('button', { class: 'btn', onclick: () => addUser('driver') }, '+ Add driver')),
       list.length ? el('div', { class: 'scroll' }, el('table', {},
         el('thead', {}, el('tr', {}, ['Name', 'Email', 'Mobile', 'Motorcycle / plate', 'Photos', 'Status', ''].map((h) => el('th', {}, h)))),
         el('tbody', {}, rows))) : el('p', {}, 'No drivers yet.')));
@@ -305,6 +452,11 @@ label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
       try { await api('POST', '/admin/bookings/' + encodeURIComponent(id) + '/refunded'); } catch (err) { showMsg(err.message); }
       refresh();
     };
+    const cancelBooking = async (id) => {
+      if (!confirm('Cancel this booking? The customer and rider will see it as cancelled.')) return;
+      try { await api('POST', '/admin/bookings/' + encodeURIComponent(id) + '/cancel'); } catch (err) { showMsg(err.message); }
+      refresh();
+    };
     const rows = list.map((b) => el('tr', {},
       el('td', {}, new Date(b.created_at).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' })),
       el('td', {}, b.customer_name || ''),
@@ -315,7 +467,9 @@ label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
       el('td', {}, el('span', { class: 'pill' }, b.status)),
       el('td', {}, b.driver_name || '—'),
       el('td', {}, b.status === 'cancelled' && (b.payment_status === 'paid' || b.payment_status === 'review')
-        ? el('button', { class: 'btn ghost', onclick: (e) => refund(b.id, e.target) }, 'Mark refunded') : '')));
+        ? el('button', { class: 'btn ghost', onclick: (e) => refund(b.id, e.target) }, 'Mark refunded')
+        : ['pending', 'accepted', 'arrived', 'ongoing'].includes(b.status)
+          ? el('button', { class: 'btn ghost danger', onclick: () => cancelBooking(b.id) }, 'Cancel') : '')));
     $('bookings').replaceChildren(el('div', { class: 'card' }, el('div', { class: 'row' }, select),
       list.length ? el('div', { class: 'scroll' }, el('table', {},
         el('thead', {}, el('tr', {}, ['When', 'Customer', 'Service', 'Trip', 'Fare', 'Payment', 'Status', 'Driver', ''].map((h) => el('th', {}, h)))),

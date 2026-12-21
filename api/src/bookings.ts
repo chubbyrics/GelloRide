@@ -67,9 +67,10 @@ export class BookingsService {
     const method = b.paymentMethod ?? 'cash';
     if (!['cash', 'gcash', 'maya', 'card'].includes(method)) throw new BadRequestException('Unknown payment method.');
     const me = (await this.db.query(
-      "SELECT phone, EXISTS (SELECT 1 FROM user_photos WHERE user_id = $1 AND kind = 'selfie') AS selfie FROM users WHERE id = $1",
+      "SELECT phone, blocked, EXISTS (SELECT 1 FROM user_photos WHERE user_id = $1 AND kind = 'selfie') AS selfie FROM users WHERE id = $1",
       [user.id],
     )).rows[0];
+    if (me?.blocked) throw new ForbiddenException('Your account is on hold. Please contact GelloRide.');
     if (!me?.phone || !me.selfie) throw new ForbiddenException('Finish your profile (mobile number and selfie) before booking.');
     const open = await this.db.query(
       "SELECT count(*)::int AS n FROM bookings WHERE customer_id = $1 AND status IN ('pending','accepted','arrived','ongoing')",
@@ -187,11 +188,12 @@ export class BookingsService {
         [id, user.id],
       );
       if (!r.rows.length) throw new BadRequestException('You cannot cancel this trip now.');
+      await this.db.query('INSERT INTO driver_dropouts (driver_id, booking_id) VALUES ($1,$2)', [user.id, id]);
       await this.clearChat(id);
       return this.view(r.rows[0].id);
     }
     const r = await this.db.query(
-      "UPDATE bookings SET status = 'cancelled', updated_at = now() WHERE id = $1 AND customer_id = $2 AND status IN ('pending','accepted','arrived') RETURNING id",
+      "UPDATE bookings SET cancelled_after_accept = (driver_id IS NOT NULL), cancelled_by = 'customer', status = 'cancelled', updated_at = now() WHERE id = $1 AND customer_id = $2 AND status IN ('pending','accepted','arrived') RETURNING id",
       [id, user.id],
     );
     if (!r.rows.length) throw new BadRequestException('This booking can no longer be cancelled.');
