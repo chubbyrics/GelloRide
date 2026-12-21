@@ -75,7 +75,9 @@ body.staff .superonly{display:none!important}
     <input id="password" type="password" autocomplete="current-password" required>
     <div id="otpBox" class="hide"><label for="otp">6-digit code from your authenticator app</label><input id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div>
     <div class="msg" id="loginMsg" role="alert"></div>
+    <div id="confirmBox" class="hide"><label for="password2">Type the password again</label><input id="password2" type="password" autocomplete="new-password"></div>
     <button class="btn" style="width:100%;margin-top:8px" id="loginBtn">Log in</button>
+    <button type="button" class="btn ghost" style="width:100%;margin-top:8px;border:0" id="firstTime">First time? Create your password</button>
   </form>
 </div>
 
@@ -160,6 +162,15 @@ body.staff .superonly{display:none!important}
     $('app').classList.add('hide'); $('login').classList.remove('hide');
   }
 
+  let setupMode = false;
+  $('firstTime').addEventListener('click', () => {
+    setupMode = !setupMode;
+    $('confirmBox').classList.toggle('hide', !setupMode);
+    $('loginBtn').textContent = setupMode ? 'Create password and log in' : 'Log in';
+    $('firstTime').textContent = setupMode ? 'Back to log in' : 'First time? Create your password';
+    $('loginMsg').textContent = setupMode ? 'Use the email you were invited with. Choose a password of at least 12 characters.' : '';
+  });
+
   $('server').value = base;
   $('loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -168,9 +179,11 @@ body.staff .superonly{display:none!important}
     if (!/^https?:\/\//.test(base)) { msg.textContent = 'Enter the server address, starting with https://'; return; }
     $('loginBtn').disabled = true;
     try {
-      const res = await fetch(base + '/auth/login', {
+      if (setupMode && $('password').value !== $('password2').value) { msg.textContent = 'The two passwords are not the same.'; $('loginBtn').disabled = false; return; }
+      const res = await fetch(base + (setupMode ? '/auth/admin-setup' : '/auth/login'), {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: $('email').value.trim(), password: $('password').value, app: 'admin', otp: $('otp').value.trim() || undefined }),
+        body: JSON.stringify(setupMode ? { email: $('email').value.trim(), password: $('password').value }
+          : { email: $('email').value.trim(), password: $('password').value, app: 'admin', otp: $('otp').value.trim() || undefined }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -180,7 +193,8 @@ body.staff .superonly{display:none!important}
       level = (data.user && data.user.level) || 'super'; store.set('gr_level', level); $('otp').value = ''; $('otpBox').classList.add('hide');
       keep('gr_server', base);
       token = data.token; store.set('gr_token', token);
-      $('password').value = '';
+      $('password').value = ''; $('password2').value = '';
+      if (setupMode) { setupMode = false; $('confirmBox').classList.add('hide'); $('loginBtn').textContent = 'Log in'; $('firstTime').textContent = 'First time? Create your password'; tab = 'security'; for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === 'security'); for (const id of ['dash', 'monitor', 'drivers', 'customers', 'bookings', 'safety', 'security', 'places']) $(id).classList.toggle('hide', id !== 'security'); }
       start();
     } catch (err) {
       msg.textContent = err instanceof TypeError ? 'Cannot reach the server. Check the address.' : err.message;
@@ -393,8 +407,9 @@ body.staff .superonly{display:none!important}
           { key: 'name', label: 'Full name' }, { key: 'email', label: 'Email', type: 'email' }, { key: 'password', label: 'Password (at least 12 characters)', type: 'password' }],
           (b) => api('POST', '/admin/admins', b), 'Add') }, '+ Add staff admin')),
         table(['Name', 'Email', 'Level', '2-step', ''], admins.map((a) => el('tr', {}, el('td', {}, a.full_name), el('td', {}, a.email), el('td', {}, a.admin_level),
-          el('td', {}, a.totp_enabled ? el('span', { class: 'pill ok' }, 'On') : el('span', { class: 'pill bad' }, 'Off')),
+          el('td', {}, a.waiting ? el('span', { class: 'pill bad' }, 'Waiting for password') : a.totp_enabled ? el('span', { class: 'pill ok' }, 'On') : el('span', { class: 'pill bad' }, 'Off')),
           el('td', {}, el('div', { class: 'actions' },
+            a.waiting ? el('button', { class: 'btn ghost', onclick: () => act('POST', '/admin/admins/' + a.id + '/reinvite') }, 'Invite again') : '',
             a.totp_enabled ? el('button', { class: 'btn ghost', onclick: () => confirm('Turn off 2-step for ' + a.full_name + '? They must set it up again.') && act('POST', '/admin/admins/' + a.id + '/mfa-reset') }, 'Reset 2-step') : '',
             a.admin_level === 'staff' ? el('button', { class: 'btn ghost danger', onclick: () => confirm('Remove ' + a.full_name + '?') && act('DELETE', '/admin/admins/' + a.id) }, 'Remove') : '')))), '')));
       kids.push(el('div', { class: 'two' },

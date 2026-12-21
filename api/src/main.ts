@@ -3,7 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule, configureApp } from './app.module';
 import { ChatService } from './chat';
 import { poolDb } from './db';
-import { migrate, seedAdmin } from './migrate';
+import { migrate, seedAdmin, seedInvites } from './migrate';
 
 async function main() {
   // PGHOST (with PGUSER, PGPASSWORD...) wins over DATABASE_URL when both are set.
@@ -14,6 +14,7 @@ async function main() {
   const db = poolDb(url);
   await migrate(db);
   await seedAdmin(db, process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD);
+  await seedInvites(db, process.env.ADMIN_INVITES);
   const app = await NestFactory.create(
     AppModule.register(db, {
       jwtSecret: secret,

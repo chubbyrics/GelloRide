@@ -110,6 +110,26 @@ export class AuthService {
     return this.create(b, 'driver');
   }
 
+  /** First sign-in of an invited admin: they choose their own password. Open for 14 days after the invite. */
+  async adminSetup(b: any, ip: string) {
+    const email = String(text(b.email, 200, 'Email')).toLowerCase();
+    const key = `setup|${ip}`;
+    if (this.limiter.blocked(key)) throw new HttpException('Too many attempts. Try again later.', 429);
+    const pw = text(b.password, 200, 'Password')!;
+    if (pw.length < 12) throw new BadRequestException('Choose a password of at least 12 characters.');
+    const u = (await this.db.query(
+      "SELECT id, role, full_name, email, admin_level FROM users WHERE lower(email) = $1 AND role = 'admin' AND password_hash IS NULL AND invited_at > now() - interval '14 days' AND NOT blocked",
+      [email],
+    )).rows[0] as any;
+    if (!u) {
+      this.limiter.fail(key);
+      throw new BadRequestException('This email is not waiting for a password. Ask the main admin to invite you again.');
+    }
+    const done = await this.db.query('UPDATE users SET password_hash = $1, invited_at = NULL WHERE id = $2 AND password_hash IS NULL RETURNING id', [await bcrypt.hash(pw, 10), u.id]);
+    if (!done.rows.length) throw new BadRequestException('This email is not waiting for a password.');
+    return this.reply(u);
+  }
+
   async login(b: any, ip: string) {
     const email = String(text(b.email, 200, 'Email')).toLowerCase();
     const password = text(b.password, 200, 'Password')!;
@@ -221,6 +241,7 @@ export class AuthController {
   @Public() @Post('auth/register') register(@Body() b: any) { return this.auth.registerCustomer(b ?? {}); }
   @Public() @Post('auth/register-driver') registerDriver(@Body() b: any) { return this.auth.registerDriver(b ?? {}); }
   @Public() @Post('auth/login') login(@Body() b: any, @Req() req: any) { return this.auth.login(b ?? {}, req.ip ?? ''); }
+  @Public() @Post('auth/admin-setup') adminSetup(@Req() r: any, @Body() b: any) { return this.auth.adminSetup(b ?? {}, r.ip); }
   @Public() @Post('auth/google') google(@Body() b: any) { return this.auth.google(b ?? {}); }
   @Get('me') me(@Req() req: any) { return this.auth.me(req.user); }
   @Put('me/phone') phone(@Req() req: any, @Body() b: any) { return this.auth.setPhone(req.user, b ?? {}); }

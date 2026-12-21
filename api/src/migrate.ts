@@ -31,6 +31,22 @@ export async function seedAdmin(db: Db, email?: string, password?: string) {
   return true;
 }
 
+/** ADMIN_INVITES="a@x.com,b@x.com": super admins with no password yet. They create it the first time they sign in. */
+export async function seedInvites(db: Db, list?: string) {
+  let n = 0;
+  for (const raw of (list ?? '').split(',')) {
+    const email = raw.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) continue;
+    const name = email.split('@')[0].replace(/[._\d]+/g, ' ').trim() || 'Admin';
+    const r = await db.query(
+      "INSERT INTO users (email, full_name, role, admin_level, invited_at) VALUES ($1,$2,'admin','super', now()) ON CONFLICT DO NOTHING RETURNING id",
+      [email, name.replace(/\b\w/g, (c) => c.toUpperCase())],
+    );
+    n += r.rows.length;
+  }
+  return n;
+}
+
 if (require.main === module) {
   const url = process.env.PGHOST ? undefined : process.env.DATABASE_URL;
   if (!url && !process.env.PGHOST) {

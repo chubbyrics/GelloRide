@@ -6,7 +6,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { NestFactory } from '@nestjs/core';
 import { AppModule, configureApp } from '../src/app.module';
 import { Db } from '../src/db';
-import { migrate, seedAdmin } from '../src/migrate';
+import { migrate, seedAdmin, seedInvites } from '../src/migrate';
 import { fareFor } from '../src/rates';
 import { codeAt } from '../src/totp';
 
@@ -478,5 +478,24 @@ describe('GelloRide API on Postgres', () => {
     const logs = (await call('GET', '/admin/logs', undefined, admin)).json;
     assert.ok(logs.some((l: any) => l.action.startsWith('POST /admin/admins')));
     assert.ok(!JSON.stringify(logs).includes('staffpassword12'), 'passwords never reach the log');
+  });
+
+  it('lets invited admins create their own password the first time', async () => {
+    const db: Db = { query: (q, p) => lite.query(q, p as any[]) as any, exec: async (q) => { await lite.exec(q); } };
+    assert.equal(await seedInvites(db, 'New.Admin@x.ph, bad-email, other@x.ph'), 2);
+    assert.equal(await seedInvites(db, 'new.admin@x.ph'), 0, 'not twice');
+    assert.equal((await call('POST', '/auth/login', { email: 'new.admin@x.ph', password: 'anything', app: 'admin' })).status, 401, 'no password yet');
+    assert.equal((await call('POST', '/auth/admin-setup', { email: 'new.admin@x.ph', password: 'short' })).status, 400);
+    assert.equal((await call('POST', '/auth/admin-setup', { email: 'admin@gelloride.test', password: 'mychosenpassword1' })).status, 400, 'existing admins cannot be taken over');
+    const set = await call('POST', '/auth/admin-setup', { email: 'new.admin@x.ph', password: 'mychosenpassword1' });
+    assert.equal(set.status, 201);
+    assert.equal(set.json.user.level, 'super');
+    assert.equal((await call('POST', '/auth/admin-setup', { email: 'new.admin@x.ph', password: 'someoneelse12345' })).status, 400, 'only once');
+    assert.equal((await call('POST', '/auth/login', { email: 'new.admin@x.ph', password: 'mychosenpassword1', app: 'admin' })).status, 201);
+    await lite.query("UPDATE users SET invited_at = now() - interval '20 days' WHERE email = 'other@x.ph'");
+    assert.equal((await call('POST', '/auth/admin-setup', { email: 'other@x.ph', password: 'mychosenpassword1' })).status, 400, 'expired');
+    const id = ((await lite.query("SELECT id FROM users WHERE email = 'other@x.ph'")).rows[0] as any).id;
+    assert.equal((await call('POST', `/admin/admins/${id}/reinvite`, undefined, admin)).status, 201);
+    assert.equal((await call('POST', '/auth/admin-setup', { email: 'other@x.ph', password: 'mychosenpassword1' })).status, 201);
   });
 });

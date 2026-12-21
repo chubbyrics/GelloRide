@@ -192,7 +192,7 @@ export class SafetyService {
     }
   }
   async admins() {
-    return (await this.db.query("SELECT id, full_name, email, admin_level, totp_enabled FROM users WHERE role = 'admin' ORDER BY created_at")).rows;
+    return (await this.db.query("SELECT id, full_name, email, admin_level, totp_enabled, (password_hash IS NULL) AS waiting, invited_at FROM users WHERE role = 'admin' ORDER BY created_at")).rows;
   }
   async removeAdmin(me: AuthUser, id: string) {
     if (!UUID.test(id) || id === me.id) throw new BadRequestException('You cannot remove yourself.');
@@ -213,6 +213,13 @@ export class SafetyService {
     if (!u?.totp_secret || !verify(u.totp_secret, b.code)) throw new BadRequestException('That code is not right.');
     await this.db.query('UPDATE users SET totp_enabled = true WHERE id = $1', [me.id]);
     return { enabled: true };
+  }
+  /** Gives a waiting invite 14 more days. */
+  async reinvite(id: string) {
+    if (!UUID.test(id)) throw new NotFoundException();
+    const r = await this.db.query("UPDATE users SET invited_at = now() WHERE id = $1 AND role = 'admin' AND password_hash IS NULL RETURNING id", [id]);
+    if (!r.rows.length) throw new BadRequestException('This admin already has a password.');
+    return { id };
   }
   async mfaStatus(me: AuthUser) {
     const u = (await this.db.query('SELECT totp_enabled FROM users WHERE id = $1', [me.id])).rows[0] as any;
@@ -255,6 +262,7 @@ export class AdminSafetyController {
   @Get('mfa') mfa(@Req() r: any) { return this.s.mfaStatus(r.user); }
   @Post('mfa/setup') setup(@Req() r: any) { return this.s.mfaSetup(r.user); }
   @Post('mfa/enable') enable(@Req() r: any, @Body() b: any) { return this.s.mfaEnable(r.user, b ?? {}); }
+  @Super() @Post('admins/:id/reinvite') reinvite(@Param('id') id: string) { return this.s.reinvite(id); }
   @Super() @Post('admins/:id/mfa-reset') reset(@Req() r: any, @Param('id') id: string) { return this.s.mfaReset(r.user, id); }
 }
 

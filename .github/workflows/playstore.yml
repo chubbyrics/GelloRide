@@ -1,0 +1,56 @@
+name: Build Play Store bundle
+
+# Run by hand (Actions > Build Play Store bundle > Run workflow) once the four
+# ANDROID_* secrets are saved. Makes a signed .aab to upload to Google Play.
+on:
+  workflow_dispatch:
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    env:
+      MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Restore the upload key
+        run: |
+          test -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" || { echo "Save the ANDROID_* secrets first."; exit 1; }
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+      - run: ./tool/setup_platforms.sh
+      - name: Sign the release with the upload key
+        run: |
+          python3 - <<'PY'
+          p = 'android/app/build.gradle.kts'
+          t = open(p).read()
+          assert 'signingConfigs.getByName("debug")' in t, 'release signing line not found'
+          cfg = '''signingConfigs {
+                  create("upload") {
+                      storeFile = file(System.getenv("ANDROID_KEYSTORE_FILE"))
+                      storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+              buildTypes {'''
+          t = t.replace('buildTypes {', cfg, 1).replace('signingConfigs.getByName("debug")', 'signingConfigs.getByName("upload")')
+          open(p, 'w').write(t)
+          PY
+      - run: flutter pub get
+      - run: flutter build appbundle --release --build-number=$((100 + ${{ github.run_number }})) --dart-define=MAPS_API_KEY="$MAPS_API_KEY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GelloRide-aab
+          path: build/app/outputs/bundle/release/app-release.aab
+          retention-days: 14
