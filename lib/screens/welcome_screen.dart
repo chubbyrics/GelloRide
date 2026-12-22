@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/config.dart';
 import '../core/theme.dart';
 import '../services/auth.dart';
 import 'auth_gate.dart';
@@ -73,15 +74,18 @@ class WelcomeScreen extends StatelessWidget {
               style: TextStyle(color: Brand.deep, fontSize: 16),
             ),
             const SizedBox(height: 24),
-            OutlinedButton.icon(
-              onPressed: () => _google(context),
-              icon: const Text(
-                'G',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+            // Shown only once the Google sign-in setup is finished.
+            if (googleServerClientId.isNotEmpty) ...[
+              OutlinedButton.icon(
+                onPressed: () => _google(context),
+                icon: const Text(
+                  'G',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+                ),
+                label: const Text('Continue with Google'),
               ),
-              label: const Text('Continue with Google'),
-            ),
-            const SizedBox(height: 12),
+              const SizedBox(height: 12),
+            ],
             FilledButton.icon(
               onPressed: () => _open(context, Role.customer),
               icon: const Icon(Icons.mail_outline),

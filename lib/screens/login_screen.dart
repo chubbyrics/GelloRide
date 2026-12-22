@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/config.dart';
 import '../core/theme.dart';
 import '../services/auth.dart';
 import 'auth_gate.dart';
@@ -271,7 +272,9 @@ class _LoginScreenState extends State<LoginScreen> {
               onPressed: _busy ? null : _submit,
               child: Text(_registering ? 'Sign up' : 'Log in'),
             ),
-            if (!_isCustomer && isOnline) ...[
+            if (!_isCustomer &&
+                isOnline &&
+                googleServerClientId.isNotEmpty) ...[
               const SizedBox(height: 4),
               OutlinedButton.icon(
                 onPressed: _busy ? null : _google,
