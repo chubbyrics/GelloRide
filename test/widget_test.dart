@@ -130,7 +130,7 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(const GelloRideApp());
     await tester.pumpAndSettle();
-    expect(find.text('Continue with Google'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsNothing);
     expect(find.text('Log in with email'), findsOneWidget);
     expect(find.text('Are you a rider? Log in here'), findsOneWidget);
     expect(find.text('Admin login'), findsNothing);
