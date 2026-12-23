@@ -21,11 +21,14 @@ export async function migrate(db: Db, dir = path.join(__dirname, '..', '..', 'mi
 
 /** Creates the first admin from ADMIN_EMAIL / ADMIN_PASSWORD if there is none yet. */
 export async function seedAdmin(db: Db, email?: string, password?: string) {
-  if (!email || !password) return false;
+  if (!email) return false;
+  // The owner account (ADMIN_EMAIL) may show full contact details.
+  await db.query("UPDATE users SET can_reveal = true WHERE lower(email) = $1 AND role = 'admin'", [email.trim().toLowerCase()]);
+  if (!password) return false;
   const have = await db.query("SELECT 1 FROM users WHERE role = 'admin' LIMIT 1");
   if (have.rows.length) return false;
   await db.query(
-    "INSERT INTO users (email, password_hash, full_name, role) VALUES ($1, $2, 'Admin', 'admin') ON CONFLICT DO NOTHING",
+    "INSERT INTO users (email, password_hash, full_name, role, can_reveal) VALUES ($1, $2, 'Admin', 'admin', true) ON CONFLICT DO NOTHING",
     [email.trim().toLowerCase(), await bcrypt.hash(password, 12)],
   );
   return true;

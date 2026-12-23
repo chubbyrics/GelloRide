@@ -519,4 +519,35 @@ describe('GelloRide API on Postgres', () => {
     const secret = ((await lite.query("SELECT totp_secret FROM users WHERE role = 'admin' AND totp_enabled LIMIT 1")).rows[0] as any).totp_secret as string;
     assert.ok(secret.startsWith('enc1:'), '2-step secret is encrypted');
   });
+
+  it('hides emails and phone numbers from admins unless the owner switches on full details', async () => {
+    const masked = (await call('GET', '/admin/users?role=customer', undefined, admin)).json;
+    assert.ok(masked.length > 0);
+    assert.ok(masked.every((u: any) => !u.email || u.email.includes('***')), 'emails are masked');
+    assert.ok(masked.every((u: any) => !u.phone || u.phone.includes('***')), 'phones are masked');
+    const full = await fetch(`${base}/admin/users?role=customer`, { headers: { authorization: `Bearer ${admin}`, 'x-reveal': '1' } });
+    const rows = (await full.json()) as any[];
+    assert.ok(rows.some((u) => u.email.includes('@') && !u.email.includes('***')), 'the owner can see full details');
+    // An invited admin can never switch it on, even with the header.
+    const made = await call('POST', '/admin/admins', { name: 'Peek', email: 'peek@x.ph', password: 'peekpassword123' }, admin);
+    const peek = (await call('POST', '/auth/login', { email: 'peek@x.ph', password: 'peekpassword123', app: 'admin' })).json.token;
+    const tryFull = await fetch(`${base}/admin/users?role=customer`, { headers: { authorization: `Bearer ${peek}`, 'x-reveal': '1' } });
+    assert.ok(((await tryFull.json()) as any[]).every((u) => !u.email || u.email.includes('***')));
+    // Saving a form that still holds a masked value must not overwrite the real one.
+    const u = rows[0];
+    await call('PATCH', `/admin/users/${u.id}`, { email: masked.find((m: any) => m.id === u.id).email, phone: masked.find((m: any) => m.id === u.id).phone, name: u.full_name }, admin);
+    const check = (await (await fetch(`${base}/admin/users?role=customer`, { headers: { authorization: `Bearer ${admin}`, 'x-reveal': '1' } })).json()) as any[];
+    assert.equal(check.find((x) => x.id === u.id).email, u.email);
+    // Opening a document photo is written to the log.
+    const drv = (await call('GET', '/admin/drivers', undefined, admin)).json[0];
+    await fetch(`${base}/admin/users/${drv.id}/photo/selfie`, { headers: { authorization: `Bearer ${admin}` } });
+    const logs = (await call('GET', '/admin/logs', undefined, admin)).json;
+    assert.ok(logs.some((l: any) => l.action.startsWith('VIEW /admin/users/')));
+    assert.ok(logs.some((l: any) => l.action.startsWith('FULL DETAILS')));
+    assert.equal(made.status, 201);
+    // Only the owner can give the right to others.
+    const peekId = ((await lite.query("SELECT id FROM users WHERE email = 'peek@x.ph'")).rows[0] as any).id;
+    assert.equal((await call('POST', `/admin/admins/${peekId}/reveal`, { allow: true }, peek)).status, 403);
+    assert.equal((await call('POST', `/admin/admins/${peekId}/reveal`, { allow: true }, admin)).status, 201);
+  });
 });

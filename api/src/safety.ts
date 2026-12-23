@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'node:crypto';
-import { Observable, tap } from 'rxjs';
+import { map, Observable } from 'rxjs';
 import { EMAIL_RE, text } from './auth';
 import { Db } from './db';
 import { AuthUser, Config, forgetUser, Limiter, Public, Roles, Super, UUID } from './security';
@@ -193,7 +193,7 @@ export class SafetyService {
     }
   }
   async admins() {
-    return (await this.db.query("SELECT id, full_name, email, admin_level, totp_enabled, (password_hash IS NULL) AS waiting, invited_at FROM users WHERE role = 'admin' ORDER BY created_at")).rows;
+    return (await this.db.query("SELECT id, full_name, email, admin_level, totp_enabled, (password_hash IS NULL) AS waiting, invited_at, can_reveal FROM users WHERE role = 'admin' ORDER BY created_at")).rows;
   }
   async removeAdmin(me: AuthUser, id: string) {
     if (!UUID.test(id) || id === me.id) throw new BadRequestException('You cannot remove yourself.');
@@ -220,6 +220,14 @@ export class SafetyService {
     if (!UUID.test(id)) throw new NotFoundException();
     const r = await this.db.query("UPDATE users SET invited_at = now() WHERE id = $1 AND role = 'admin' AND password_hash IS NULL RETURNING id", [id]);
     if (!r.rows.length) throw new BadRequestException('This admin already has a password.');
+    return { id };
+  }
+  /** Only an admin who can reveal may give or take away that right. */
+  async setReveal(me: AuthUser, id: string, allow: boolean) {
+    if (!UUID.test(id) || id === me.id) throw new BadRequestException('You cannot change your own access.');
+    if (!me.reveal) throw new ForbiddenException('Only the owner can change this.');
+    await this.db.query("UPDATE users SET can_reveal = $1 WHERE id = $2 AND role = 'admin'", [allow, id]);
+    forgetUser(id);
     return { id };
   }
   async mfaStatus(me: AuthUser) {
@@ -263,20 +271,58 @@ export class AdminSafetyController {
   @Get('mfa') mfa(@Req() r: any) { return this.s.mfaStatus(r.user); }
   @Post('mfa/setup') setup(@Req() r: any) { return this.s.mfaSetup(r.user); }
   @Post('mfa/enable') enable(@Req() r: any, @Body() b: any) { return this.s.mfaEnable(r.user, b ?? {}); }
+  @Super() @Post('admins/:id/reveal') setReveal(@Req() r: any, @Param('id') id: string, @Body() b: any) { return this.s.setReveal(r.user, id, b?.allow === true); }
   @Super() @Post('admins/:id/reinvite') reinvite(@Param('id') id: string) { return this.s.reinvite(id); }
   @Super() @Post('admins/:id/mfa-reset') reset(@Req() r: any, @Param('id') id: string) { return this.s.mfaReset(r.user, id); }
 }
 
-/** Writes down what every admin changed (never the contents, so no passwords end up in the log). */
+const SENSITIVE = new Set(['email', 'phone', 'customer_mobile', 'mobile', 'customerMobile']);
+export const maskEmail = (v: string) => {
+  const [n, d] = v.split('@');
+  return d ? `${n.slice(0, 2)}***@${d}` : '***';
+};
+export const maskPhone = (v: string) => (v.length > 7 ? `${v.slice(0, 4)}***${v.slice(-4)}` : '***');
+
+function mask(x: any): any {
+  if (Array.isArray(x)) return x.map(mask);
+  if (x && typeof x === 'object' && !(x instanceof Date) && !Buffer.isBuffer(x)) {
+    const o: any = {};
+    for (const [k, v] of Object.entries(x)) o[k] = SENSITIVE.has(k) && typeof v === 'string' && v ? (k === 'email' ? maskEmail(v) : maskPhone(v)) : mask(v);
+    return o;
+  }
+  return x;
+}
+
+const recent = new Map<string, number>();
+
+/**
+ * For admins: hides emails and phone numbers unless the admin may reveal them AND switched
+ * "full details" on (the x-reveal header). Also writes down what every admin changed,
+ * every time someone opens a document photo, and when full details are used.
+ * Contents are never logged, so no passwords end up in the log.
+ */
 @Injectable()
 export class AdminLogInterceptor implements NestInterceptor {
   constructor(@Inject('DB') private readonly db: Db) {}
+  private log(adminId: string, action: string) {
+    this.db.query('INSERT INTO admin_logs (admin_id, action) VALUES ($1,$2)', [adminId, action]).catch(() => undefined);
+  }
   intercept(ctx: ExecutionContext, next: CallHandler): Observable<unknown> {
     const req = ctx.switchToHttp().getRequest();
-    const mine = req.user?.role === 'admin' && req.method !== 'GET' && String(req.originalUrl ?? req.url).startsWith('/admin');
+    const url = String(req.originalUrl ?? req.url).split('?')[0];
+    const admin = req.user?.role === 'admin' && url.startsWith('/admin');
+    if (!admin) return next.handle();
+    const wantsFull = req.headers['x-reveal'] === '1' && req.user.reveal === true;
+    const viewsPhoto = req.method === 'GET' && /\/photo\//.test(url);
     return next.handle().pipe(
-      tap(() => {
-        if (mine) this.db.query('INSERT INTO admin_logs (admin_id, action) VALUES ($1,$2)', [req.user.id, `${req.method} ${String(req.originalUrl ?? req.url).split('?')[0]}`]).catch(() => undefined);
+      map((body) => {
+        if (viewsPhoto) { this.log(req.user.id, `VIEW ${url}`); return body; }
+        if (req.method !== 'GET') this.log(req.user.id, `${req.method} ${url}`);
+        else if (wantsFull) {
+          const k = `${req.user.id}|${url}`;
+          if (Date.now() - (recent.get(k) ?? 0) > 60000) { recent.set(k, Date.now()); this.log(req.user.id, `FULL DETAILS ${url}`); }
+        }
+        return wantsFull ? body : mask(body);
       }),
     );
   }

@@ -176,12 +176,14 @@ export class AdminService {
     const vals: unknown[] = [];
     const set = (col: string, v: unknown) => { vals.push(v); sets.push(`${col} = $${vals.length}`); };
     if (b.name !== undefined) set('full_name', text(b.name, 100, 'Full name'));
-    if (b.email !== undefined) {
+    // A masked value (it has a star) comes from a form that was not changed; never save it.
+    const masked = (v: unknown) => typeof v === 'string' && v.includes('*');
+    if (b.email !== undefined && !masked(b.email)) {
       const e = String(text(b.email, 200, 'Email')).toLowerCase();
       if (!EMAIL.test(e)) throw new BadRequestException('Enter a valid email.');
       set('email', e);
     }
-    if (b.phone !== undefined) set('phone', phoneOf(b.phone));
+    if (b.phone !== undefined && !masked(b.phone)) set('phone', phoneOf(b.phone));
     if (b.blocked !== undefined) set('blocked', b.blocked === true);
     if (b.password) {
       const pw = text(b.password, 200, 'Password')!;

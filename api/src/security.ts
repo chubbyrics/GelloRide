@@ -32,6 +32,8 @@ export interface AuthUser {
   role: Role;
   /** Admins only: super admins can manage people and see logs; staff admins run daily work. */
   level?: 'super' | 'staff';
+  /** Admins only: may switch to full (unmasked) contact details. */
+  reveal?: boolean;
 }
 
 export const Public = () => SetMetadata('public', true);
@@ -44,7 +46,7 @@ export const signToken = (u: AuthUser, secret: string) =>
   jwt.sign({ role: u.role, ...(u.level ? { lvl: u.level } : {}) }, secret, { subject: u.id, expiresIn: u.role === 'admin' ? '12h' : '30d' });
 
 /** Remembers for a short time who is blocked or deleted, so each call does not hit the database. */
-const status = new Map<string, { ok: boolean; at: number }>();
+const status = new Map<string, { ok: boolean; reveal: boolean; at: number }>();
 export const forgetUser = (id: string) => status.delete(id);
 
 @Injectable()
@@ -55,13 +57,13 @@ export class AuthGuard implements CanActivate {
     @Inject('DB') private readonly db: Db,
   ) {}
 
-  private async allowed(id: string): Promise<boolean> {
+  private async allowed(id: string): Promise<{ ok: boolean; reveal: boolean }> {
     const hit = status.get(id);
-    if (hit && Date.now() - hit.at < 15000) return hit.ok;
-    const u = (await this.db.query('SELECT blocked, deleted_at FROM users WHERE id = $1', [id])).rows[0] as any;
-    const ok = !!u && !u.blocked && !u.deleted_at;
-    status.set(id, { ok, at: Date.now() });
-    return ok;
+    if (hit && Date.now() - hit.at < 15000) return hit;
+    const u = (await this.db.query('SELECT blocked, deleted_at, can_reveal FROM users WHERE id = $1', [id])).rows[0] as any;
+    const v = { ok: !!u && !u.blocked && !u.deleted_at, reveal: !!u?.can_reveal, at: Date.now() };
+    status.set(id, v);
+    return v;
   }
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
@@ -77,7 +79,9 @@ export class AuthGuard implements CanActivate {
     } catch {
       throw new UnauthorizedException('Please sign in.');
     }
-    if (!(await this.allowed(user.id))) throw new UnauthorizedException('Please sign in.');
+    const st = await this.allowed(user.id);
+    if (!st.ok) throw new UnauthorizedException('Please sign in.');
+    user.reveal = st.reveal;
     const roles = this.reflector.getAllAndOverride<Role[]>('roles', targets);
     if (roles && !roles.includes(user.role)) throw new ForbiddenException('Not allowed.');
     if (this.reflector.getAllAndOverride<boolean>('super', targets) && user.level !== 'super') {

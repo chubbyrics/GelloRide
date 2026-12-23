@@ -62,11 +62,11 @@ export class AuthService {
     @Inject('CONFIG') private readonly config: Config,
   ) {}
 
-  private reply(u: { id: string; role: Role; full_name: string; email: string; admin_level?: string }) {
+  private reply(u: { id: string; role: Role; full_name: string; email: string; admin_level?: string; can_reveal?: boolean }) {
     const level = u.role === 'admin' ? (u.admin_level === 'staff' ? 'staff' : 'super') : undefined;
     return {
       token: signToken({ id: u.id, role: u.role, level }, this.config.jwtSecret),
-      user: { id: u.id, role: u.role, name: u.full_name, email: u.email, ...(level ? { level } : {}) },
+      user: { id: u.id, role: u.role, name: u.full_name, email: u.email, ...(level ? { level, reveal: !!u.can_reveal } : {}) },
     };
   }
 
@@ -137,7 +137,7 @@ export class AuthService {
     const key = `${ip}|${email}`;
     if (this.limiter.blocked(key)) throw new HttpException('Too many attempts. Try again later.', 429);
     const u = (
-      await this.db.query('SELECT id, role, full_name, email, password_hash, blocked, deleted_at, admin_level, totp_secret, totp_enabled FROM users WHERE lower(email) = $1', [email])
+      await this.db.query('SELECT id, role, full_name, email, password_hash, blocked, deleted_at, admin_level, can_reveal, totp_secret, totp_enabled FROM users WHERE lower(email) = $1', [email])
     ).rows[0];
     const ok = u?.password_hash ? await bcrypt.compare(password, u.password_hash) : false;
     if (!ok) {
