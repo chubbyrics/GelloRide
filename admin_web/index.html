@@ -67,8 +67,6 @@ body.staff .superonly{display:none!important}
   <h1 class="brand" style="font-size:26px">Gello<b style="color:var(--blue)">Ride</b> Admin</h1>
   <p class="muted">Sign in with your admin account.</p>
   <form id="loginForm">
-    <label for="server">Server address</label>
-    <input id="server" placeholder="https://your-server.example.com" autocomplete="url">
     <label for="email">Email</label>
     <input id="email" type="email" autocomplete="username" required>
     <label for="password">Password</label>
@@ -124,7 +122,7 @@ body.staff .superonly{display:none!important}
   const saved = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
   const keep = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 
-  let base = (saved('gr_server') || window.GELLORIDE_API || '').replace(/\/+$/, '');
+  let base = 'https://gelloride-api.onrender.com';
   let token = store.get('gr_token');
   let level = store.get('gr_level') || 'super';
   const me = () => { try { return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub; } catch { return null; } };
@@ -175,12 +173,9 @@ body.staff .superonly{display:none!important}
     $('loginMsg').textContent = setupMode ? 'Use the email you were invited with. Choose a password of at least 12 characters.' : '';
   });
 
-  $('server').value = base;
   $('loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const msg = $('loginMsg'); msg.textContent = '';
-    base = $('server').value.trim().replace(/\/+$/, '');
-    if (!/^https?:\/\//.test(base)) { msg.textContent = 'Enter the server address, starting with https://'; return; }
     $('loginBtn').disabled = true;
     try {
       if (setupMode && $('password').value !== $('password2').value) { msg.textContent = 'The two passwords are not the same.'; $('loginBtn').disabled = false; return; }
@@ -195,7 +190,6 @@ body.staff .superonly{display:none!important}
         throw new Error((data && data.message) || 'Login failed.');
       }
       level = (data.user && data.user.level) || 'super'; store.set('gr_level', level); canReveal = !!(data.user && data.user.reveal); store.set('gr_reveal', canReveal ? '1' : null); store.set('gr_full', null); $('otp').value = ''; $('otpBox').classList.add('hide');
-      keep('gr_server', base);
       token = data.token; store.set('gr_token', token);
       $('password').value = ''; $('password2').value = '';
       if (setupMode) { setupMode = false; $('confirmBox').classList.add('hide'); $('loginBtn').textContent = 'Log in'; $('firstTime').textContent = 'First time? Create your password'; tab = 'security'; for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === 'security'); for (const id of ['dash', 'monitor', 'drivers', 'customers', 'bookings', 'safety', 'security', 'places']) $(id).classList.toggle('hide', id !== 'security'); }
