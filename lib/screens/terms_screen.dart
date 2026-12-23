@@ -38,7 +38,14 @@ class TermsScreen extends StatelessWidget {
           'illegal or dangerous items. Drivers: carry a valid license and '
           'registration, drive safely, follow traffic laws, wear a helmet and '
           'provide one to the passenger. We may suspend any account that puts '
-          'people at risk.',
+          'people at risk.\n\nAccidents and insurance: GelloRide has just '
+          'started and is still working on insurance for drivers and '
+          'passengers. We plan to offer Palawan Life accident insurance for '
+          'drivers soon. Until insurance is in place, and to the extent '
+          'allowed by law, GelloRide is not liable for any accident, injury, '
+          'death, or loss or damage to property that happens to a driver, a '
+          'passenger or anyone else during a trip. By using the app you accept '
+          'this. Please ride and drive carefully.',
     ),
     (
       '5. Driver requirements',
