@@ -139,7 +139,9 @@ class _TrackingScreenState extends State<TrackingScreen> {
         !_isEnded(nb);
     setState(() => _b = nb);
     if (nb.rawStatus == 'ongoing') {
-      final meter = rates[nb.service]?.fare(nb.tripKm) ?? nb.fare;
+      final meter =
+          rates[nb.service]?.fare(nb.tripKm, Duration.zero, nb.stores) ??
+          nb.fare;
       Notify.meter(
         '₱${meter > nb.fare ? meter : nb.fare}',
         '${nb.tripKm.toStringAsFixed(1)} km · booked fare ₱${nb.fare}',
@@ -735,7 +737,9 @@ class MeterBar extends StatelessWidget {
         ? Duration.zero
         : DateTime.now().difference(started);
     final km = booking.tripKm;
-    final meter = rates[booking.service]?.fare(km) ?? booking.fare;
+    final meter =
+        rates[booking.service]?.fare(km, Duration.zero, booking.stores) ??
+        booking.fare;
     String two(int n) => n.toString().padLeft(2, '0');
     final time = '${two(elapsed.inMinutes)}:${two(elapsed.inSeconds % 60)}';
     Widget cell(String label, String value) => Expanded(

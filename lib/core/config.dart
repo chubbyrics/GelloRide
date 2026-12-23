@@ -34,27 +34,33 @@ const bookingNumber = '';
 const gcashNumber = '';
 const mayaNumber = '';
 
-/// SAMPLE PRICES ONLY - replace with your real rates before launch.
+/// Rates from the GelloRide team. Keep in step with api/src/rates.ts.
+/// Past the included km, every started step adds a fixed amount
+/// (Sakay: P15 per km. Pabili and Padala: P40 per 2 km).
 const rates = <Service, Rate>{
   Service.sakay: Rate(
-    base: 40,
+    base: 50,
     includedKm: 2,
-    perKm: 10,
-    perWaitMin: 2,
-    serviceFee: 0,
+    stepKm: 1,
+    perStep: 15,
+    perWaitMin: 0,
+    serviceFee: 10,
   ),
   Service.pabili: Rate(
     base: 40,
     includedKm: 2,
-    perKm: 10,
-    perWaitMin: 2,
-    serviceFee: 30,
+    stepKm: 2,
+    perStep: 40,
+    perWaitMin: 0,
+    serviceFee: 10,
+    feePerStore: true,
   ),
   Service.padala: Rate(
-    base: 50,
+    base: 40,
     includedKm: 2,
-    perKm: 10,
-    perWaitMin: 2,
-    serviceFee: 0,
+    stepKm: 2,
+    perStep: 40,
+    perWaitMin: 0,
+    serviceFee: 10,
   ),
 };

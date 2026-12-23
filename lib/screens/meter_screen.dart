@@ -229,10 +229,9 @@ class _MeterScreenState extends State<MeterScreen> {
             Text(
               '₱${rate.base.toStringAsFixed(0)} for the first '
               '${rate.includedKm.toStringAsFixed(0)} km, then '
-              '₱${rate.perKm.toStringAsFixed(0)} per km. Waiting '
-              '₱${rate.perWaitMin.toStringAsFixed(0)} per minute.'
-              '${rate.serviceFee > 0 ? ' Service fee ₱${rate.serviceFee.toStringAsFixed(0)}.' : ''}'
-              '\nSample rates for testing.',
+              '₱${rate.perStep.toStringAsFixed(0)} per '
+              '${rate.stepKm.toStringAsFixed(0)} km.'
+              '${rate.serviceFee > 0 ? ' Service fee ₱${rate.serviceFee.toStringAsFixed(0)}.' : ''}',
               textAlign: TextAlign.center,
               style: const TextStyle(color: Brand.muted),
             ),

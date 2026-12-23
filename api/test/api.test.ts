@@ -146,6 +146,19 @@ describe('GelloRide API on Postgres', () => {
     assert.equal(e.fare, fareFor('sakay', e.km));
   });
 
+  it('uses the team fares: base, steps, service fee, per-shop fee', async () => {
+    assert.equal(fareFor('sakay', 1), 60);
+    assert.equal(fareFor('sakay', 2), 60);
+    assert.equal(fareFor('sakay', 4.2), 105);
+    assert.equal(fareFor('padala', 2), 50);
+    assert.equal(fareFor('padala', 4), 90);
+    assert.equal(fareFor('padala', 4.1), 130);
+    assert.equal(fareFor('pabili', 2, 1), 50);
+    assert.equal(fareFor('pabili', 2, 2), 60);
+    const e = (await call('POST', '/fare/estimate', { service: 'pabili', km: 0, stores: 3, pickup, drop })).json;
+    assert.equal(e.fare, fareFor('pabili', e.km, 3));
+  });
+
   it('creates a booking with the server fare, not a client fare', async () => {
     const r = await call('POST', '/bookings', { service: 'pabili', km: 3, pickup, drop, fare: 1, note: 'Bread', paymentMethod: 'gcash', customerMobile: '09000000000' }, cust);
     assert.equal(r.status, 201);

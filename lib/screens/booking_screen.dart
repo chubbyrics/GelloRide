@@ -314,6 +314,8 @@ class _ConfirmSheet extends StatefulWidget {
 }
 
 class _ConfirmSheetState extends State<_ConfirmSheet> {
+  int _stores = 1;
+
   final _form = GlobalKey<FormState>();
   final _mobile = TextEditingController();
   final _details = TextEditingController();
@@ -357,7 +359,8 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
     dropoffLng: widget.to.point.longitude,
     details: _details.text.trim(),
     km: widget.km,
-    fare: rates[widget.service]!.fare(widget.km),
+    fare: rates[widget.service]!.fare(widget.km, Duration.zero, _stores),
+    stores: _stores,
     payment: widget.payment,
     createdAt: DateTime.now(),
   );
@@ -428,8 +431,7 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
   @override
   Widget build(BuildContext context) {
     final rate = rates[widget.service]!;
-    final extra = widget.km > rate.includedKm ? widget.km - rate.includedKm : 0;
-    final total = rate.fare(widget.km);
+    final total = rate.fare(widget.km, Duration.zero, _stores);
     final detailsHint = switch (widget.service) {
       Service.sakay => 'Notes for the rider (optional)',
       Service.pabili => 'What should we buy?',
@@ -455,8 +457,40 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
               ),
               const SizedBox(height: 8),
               _line('Base fare', rate.base),
-              _line('Extra ${extra.toStringAsFixed(1)} km', extra * rate.perKm),
-              if (rate.serviceFee > 0) _line('Service fee', rate.serviceFee),
+              if (rate.steps(widget.km) > 0)
+                _line(
+                  'Distance past ${rate.includedKm.toStringAsFixed(0)} km',
+                  rate.steps(widget.km) * rate.perStep,
+                ),
+              if (rate.serviceFee > 0)
+                _line(
+                  widget.service == Service.pabili
+                      ? 'Service fee ($_stores shop${_stores == 1 ? '' : 's'})'
+                      : 'Service fee',
+                  rate.fee(_stores),
+                ),
+              if (widget.service == Service.pabili)
+                Row(
+                  children: [
+                    const Expanded(child: Text('How many shops?')),
+                    IconButton(
+                      onPressed: _stores > 1
+                          ? () => setState(() => _stores--)
+                          : null,
+                      icon: const Icon(Icons.remove_circle_outline),
+                    ),
+                    Text(
+                      '$_stores',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    IconButton(
+                      onPressed: _stores < 10
+                          ? () => setState(() => _stores++)
+                          : null,
+                      icon: const Icon(Icons.add_circle_outline),
+                    ),
+                  ],
+                ),
               const Divider(),
               Row(
                 children: [
@@ -473,6 +507,7 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
               ),
               Text(
                 '${widget.payment.label}: ${paymentHint(widget.payment)}'
+                '\nTolls, parking and ferry fees are paid by you on top of the fare. You may tip the rider.'
                 '${widget.service == Service.pabili ? '\nCost of items is not included.' : ''}',
                 style: const TextStyle(color: Brand.muted),
               ),

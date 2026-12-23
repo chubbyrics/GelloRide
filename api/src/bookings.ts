@@ -57,11 +57,12 @@ export class BookingsService {
     const from = point(b.pickup, 'Pickup');
     const to = point(b.drop, 'Destination');
     const km = billableKm(num(b.km, 'Distance', 0, 500), haversineKm(from.lat, from.lng, to.lat, to.lng));
-    return { km: Math.round(km * 100) / 100, fare: fareFor(b.service, km) };
+    const stores = b.service === 'pabili' ? Math.round(num(b.stores ?? 1, 'Number of shops', 1, 10)) : 1;
+    return { km: Math.round(km * 100) / 100, fare: fareFor(b.service, km, stores), stores };
   }
 
   async create(user: AuthUser, b: any) {
-    const { km, fare } = this.estimate(b);
+    const { km, fare, stores } = this.estimate(b);
     const from = point(b.pickup, 'Pickup');
     const to = point(b.drop, 'Destination');
     const method = b.paymentMethod ?? 'cash';
@@ -88,8 +89,8 @@ export class BookingsService {
     try {
       r = await this.db.query(
         `INSERT INTO bookings (customer_id, service, pickup_label, pickup_lat, pickup_lng,
-           drop_label, drop_lat, drop_lng, km, fare, note, payment_method, customer_mobile, idem_key)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+           drop_label, drop_lat, drop_lng, km, fare, note, payment_method, customer_mobile, idem_key, stores)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
         [
           user.id,
           b.service,
@@ -105,6 +106,7 @@ export class BookingsService {
           method,
           me.phone,
           idem,
+          stores,
         ],
       );
     } catch (e: any) {
@@ -244,7 +246,7 @@ export class BookingsService {
     if (b.pickup || b.drop) {
       km = billableKm(num(b.km, 'Distance', 0, 500), haversineKm(from.lat, from.lng, to.lat, to.lng));
       km = Math.round(km * 100) / 100;
-      fare = fareFor(cur.service, km);
+      fare = fareFor(cur.service, km, cur.stores ?? 1);
     }
     if (cur.payment_status !== 'unpaid' && fare !== cur.fare) {
       throw new BadRequestException('This booking is already paid, so the price cannot change. Keep the same distance or cancel it.');

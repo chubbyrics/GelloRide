@@ -55,6 +55,7 @@ class Booking {
     this.driverColor = '',
     this.driverRating,
     this.tripKm = 0,
+    this.stores = 1,
     this.startedAt,
     this.lastMsgId,
     this.lastMsgSender,
@@ -85,6 +86,9 @@ class Booking {
 
   /// Distance driven since the trip started, kept by the server.
   final double tripKm;
+
+  /// Pabili: number of shops (service fee is per shop).
+  final int stores;
   final DateTime? startedAt;
 
   /// Last chat message id and who sent it, for the unread dot.
@@ -129,6 +133,7 @@ class Booking {
     'details': details,
     'km': km,
     'fare': fare,
+    'stores': stores,
     'payment': payment.name,
     'status': status.name,
     'driver_id': driverId,
@@ -167,6 +172,7 @@ class Booking {
     driverVehicle: (j['driver_vehicle'] as String?) ?? '',
     driverColor: (j['driver_color'] as String?) ?? '',
     tripKm: (j['trip_km'] as num?)?.toDouble() ?? 0,
+    stores: (j['stores'] as num?)?.toInt() ?? 1,
     startedAt: j['started_at'] == null
         ? null
         : DateTime.parse(j['started_at'] as String).toLocal(),
@@ -190,6 +196,7 @@ class Booking {
     details: j['details'] as String,
     km: (j['km'] as num).toDouble(),
     fare: (j['fare'] as num).toInt(),
+    stores: (j['stores'] as num?)?.toInt() ?? 1,
     payment: Payment.values.byName(j['payment'] as String),
     status: BookingStatus.values.byName(j['status'] as String),
     driverId: j['driver_id'] as String?,

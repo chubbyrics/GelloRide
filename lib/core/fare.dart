@@ -12,22 +12,40 @@ class Rate {
   const Rate({
     required this.base,
     required this.includedKm,
-    required this.perKm,
+    required this.stepKm,
+    required this.perStep,
     required this.perWaitMin,
     required this.serviceFee,
+    this.feePerStore = false,
   });
 
   final double base;
   final double includedKm;
-  final double perKm;
+
+  /// Every started [stepKm] past [includedKm] adds [perStep].
+  final double stepKm;
+  final double perStep;
   final double perWaitMin;
   final double serviceFee;
 
-  /// Total fare in whole pesos, rounded up. Only full waiting minutes count.
-  int fare(double km, [Duration waiting = Duration.zero]) {
+  /// Pabili: the service fee is charged once per shop.
+  final bool feePerStore;
+
+  int steps(double km) {
     final extraKm = km > includedKm ? km - includedKm : 0.0;
+    return (extraKm / stepKm - 1e-6).ceil();
+  }
+
+  double fee(int stores) =>
+      serviceFee * (feePerStore ? (stores < 1 ? 1 : stores) : 1);
+
+  /// Total fare in whole pesos. Only full waiting minutes count.
+  int fare(double km, [Duration waiting = Duration.zero, int stores = 1]) {
     final total =
-        base + extraKm * perKm + waiting.inMinutes * perWaitMin + serviceFee;
-    return (total - 1e-6).ceil();
+        base +
+        steps(km) * perStep +
+        waiting.inMinutes * perWaitMin +
+        fee(stores);
+    return total.ceil();
   }
 }

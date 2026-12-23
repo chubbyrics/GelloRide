@@ -40,6 +40,7 @@ class Bookings {
       body: {
         'service': booking.service.name,
         'km': booking.km,
+        'stores': booking.stores,
         'pickup': {
           'label': booking.pickup,
           'lat': booking.pickupLat,

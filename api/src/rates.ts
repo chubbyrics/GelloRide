@@ -1,22 +1,28 @@
 export type Service = 'sakay' | 'pabili' | 'padala';
 
-/** SAMPLE PRICES ONLY. Replace with the real rates before launch. */
-export const RATES: Record<Service, { base: number; includedKm: number; perKm: number; serviceFee: number }> = {
-  sakay: { base: 40, includedKm: 2, perKm: 10, serviceFee: 0 },
-  pabili: { base: 40, includedKm: 2, perKm: 10, serviceFee: 30 },
-  padala: { base: 50, includedKm: 2, perKm: 10, serviceFee: 0 },
+/**
+ * Rates from the GelloRide team. Keep in step with lib/core/config.dart.
+ *  - base covers the first `includedKm`; after that every started `stepKm`
+ *    adds `perStep` (Sakay: P15 per km. Pabili/Padala: P40 per 2 km).
+ *  - serviceFee is added to every trip; Pabili pays it once per shop.
+ */
+export const RATES: Record<Service, { base: number; includedKm: number; stepKm: number; perStep: number; serviceFee: number; perStore: boolean }> = {
+  sakay: { base: 50, includedKm: 2, stepKm: 1, perStep: 15, serviceFee: 10, perStore: false },
+  pabili: { base: 40, includedKm: 2, stepKm: 2, perStep: 40, serviceFee: 10, perStore: true },
+  padala: { base: 40, includedKm: 2, stepKm: 2, perStep: 40, serviceFee: 10, perStore: false },
 };
 
 export const isService = (s: unknown): s is Service =>
   typeof s === 'string' && s in RATES;
 
-/** Whole pesos, rounded up. Same formula as the mobile apps. */
-export function fareFor(service: Service, km: number): number {
+/** Whole pesos. Distance past the included km counts in whole steps (rounded up). */
+export function fareFor(service: Service, km: number, stores = 1): number {
   const r = RATES[service];
   const extra = km > r.includedKm ? km - r.includedKm : 0;
-  return Math.ceil(r.base + extra * r.perKm + r.serviceFee - 1e-6);
+  const steps = Math.ceil(extra / r.stepKm - 1e-6);
+  const fee = r.serviceFee * (r.perStore ? Math.max(1, stores) : 1);
+  return r.base + steps * r.perStep + fee;
 }
-
 /** Straight-line distance in km. */
 export function haversineKm(aLat: number, aLng: number, bLat: number, bLng: number): number {
   const rad = (d: number) => (d * Math.PI) / 180;

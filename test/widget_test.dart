@@ -21,7 +21,8 @@ void main() {
   const rate = Rate(
     base: 40,
     includedKm: 2,
-    perKm: 10,
+    stepKm: 1,
+    perStep: 10,
     perWaitMin: 2,
     serviceFee: 0,
   );
@@ -38,8 +39,16 @@ void main() {
     expect(rate.fare(0), 40);
     expect(rate.fare(2), 40);
     expect(rate.fare(5), 70);
-    expect(rate.fare(2.01), 41);
+    expect(rate.fare(2.01), 50);
     expect(rate.fare(2, const Duration(seconds: 150)), 44);
+  });
+
+  test('team rates: Sakay, Pabili and Padala', () {
+    expect(rates[Service.sakay]!.fare(2), 60); // 50 + 10 fee
+    expect(rates[Service.sakay]!.fare(4.2), 105); // 50 + 3*15 + 10
+    expect(rates[Service.padala]!.fare(2), 50); // 40 + 10
+    expect(rates[Service.padala]!.fare(4), 90); // 40 + 40 + 10
+    expect(rates[Service.pabili]!.fare(2, Duration.zero, 2), 60); // 40 + 2*10
   });
 
   test('meter adds real movement', () {

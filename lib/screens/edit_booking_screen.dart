@@ -41,7 +41,11 @@ class _EditBookingScreenState extends State<EditBookingScreen> {
   bool get _waiting => widget.booking.rawStatus == 'pending';
   bool get _canChangePayment =>
       _waiting && widget.booking.paymentStatus == 'unpaid';
-  int get _fare => rates[widget.booking.service]!.fare(_km);
+  int get _fare => rates[widget.booking.service]!.fare(
+    _km,
+    Duration.zero,
+    widget.booking.stores,
+  );
 
   @override
   void dispose() {
