@@ -156,7 +156,7 @@ export class AdminService {
     const plate = role === 'driver' ? plateOf(b.plate, true) : null;
     const vehicle = role === 'driver' ? text(b.vehicle, 60, 'Motorcycle model') : null;
     const color = role === 'driver' ? text(b.color, 30, 'Motorcycle color') : null;
-    const hash = await bcrypt.hash(password, 10);
+    const hash = await bcrypt.hash(password, 12);
     let row: any;
     try {
       row = (await this.db.query('INSERT INTO users (email, password_hash, full_name, phone, role) VALUES ($1,$2,$3,$4,$5) RETURNING id', [email, hash, name, phone, role])).rows[0];
@@ -186,7 +186,7 @@ export class AdminService {
     if (b.password) {
       const pw = text(b.password, 200, 'Password')!;
       if (pw.length < 8) throw new BadRequestException('Password needs at least 8 characters.');
-      set('password_hash', await bcrypt.hash(pw, 10));
+      set('password_hash', await bcrypt.hash(pw, 12));
     }
     try {
       if (sets.length) await this.db.query(`UPDATE users SET ${sets.join(', ')} WHERE id = $${vals.length + 1}`, [...vals, id]);

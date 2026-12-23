@@ -26,7 +26,7 @@ export async function seedAdmin(db: Db, email?: string, password?: string) {
   if (have.rows.length) return false;
   await db.query(
     "INSERT INTO users (email, password_hash, full_name, role) VALUES ($1, $2, 'Admin', 'admin') ON CONFLICT DO NOTHING",
-    [email.trim().toLowerCase(), await bcrypt.hash(password, 10)],
+    [email.trim().toLowerCase(), await bcrypt.hash(password, 12)],
   );
   return true;
 }

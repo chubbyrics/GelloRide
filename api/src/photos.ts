@@ -13,6 +13,7 @@ import {
   StreamableFile,
 } from '@nestjs/common';
 import { Db } from './db';
+import { open, seal } from './vault';
 import { Roles, UUID } from './security';
 
 const MAX_BYTES = 1_500_000;
@@ -42,7 +43,7 @@ export class PhotosService {
     await this.db.query(
       `INSERT INTO user_photos (user_id, kind, content_type, data) VALUES ($1,$2,$3,$4)
        ON CONFLICT (user_id, kind) DO UPDATE SET content_type = $3, data = $4, created_at = now()`,
-      [userId, kind, type, data],
+      [userId, kind, type, seal(data)],
     );
     return { ok: true };
   }
@@ -51,7 +52,7 @@ export class PhotosService {
     if (!UUID.test(userId) || !(KINDS as readonly string[]).includes(kind)) throw new NotFoundException();
     const r = (await this.db.query('SELECT content_type, data FROM user_photos WHERE user_id = $1 AND kind = $2', [userId, kind])).rows[0];
     if (!r) throw new NotFoundException('No photo.');
-    return { type: r.content_type as string, data: Buffer.from(r.data) };
+    return { type: r.content_type as string, data: open(Buffer.from(r.data)) };
   }
 }
 

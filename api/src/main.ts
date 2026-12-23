@@ -4,6 +4,7 @@ import { AppModule, configureApp } from './app.module';
 import { ChatService } from './chat';
 import { poolDb } from './db';
 import { migrate, seedAdmin, seedInvites } from './migrate';
+import { sealExisting } from './vault';
 
 async function main() {
   // PGHOST (with PGUSER, PGPASSWORD...) wins over DATABASE_URL when both are set.
@@ -23,6 +24,7 @@ async function main() {
       paymongoWebhookSecret: process.env.PAYMONGO_WEBHOOK_SECRET,
       demoPayments: process.env.DEMO_PAYMENTS === 'true',
       cashOnly: process.env.CASH_ONLY === 'true',
+      dataKey: process.env.DATA_KEY,
       // Render fills RENDER_EXTERNAL_URL with the service's own address.
       publicUrl: (process.env.PUBLIC_URL ?? process.env.RENDER_EXTERNAL_URL ?? 'http://localhost:3000').replace(/\/+$/, ''),
     }),
@@ -32,6 +34,9 @@ async function main() {
     console.warn('DEMO PAYMENTS ARE ON: bookings can be marked paid with no money. Testing only.');
   }
   configureApp(app);
+  // Encrypt anything stored before encryption existed.
+  const sealed = await sealExisting(db);
+  if (sealed) console.log(`Encrypted ${sealed} stored items.`);
   app.enableCors({ origin: process.env.CORS_ORIGIN?.split(',') ?? false });
   // Clean up chats of finished trips every 10 minutes, as a safety net.
   const chat = app.get(ChatService);

@@ -16,6 +16,7 @@ import * as bcrypt from 'bcryptjs';
 import { OAuth2Client } from 'google-auth-library';
 import { Db } from './db';
 import { verify as verifyTotp } from './totp';
+import { openText } from './vault';
 import { AuthUser, Config, Limiter, Public, Role, Roles, signToken } from './security';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -80,7 +81,7 @@ export class AuthService {
     const plate = role === 'driver' ? plateOf(b.plate, true) : null;
     const vehicle = role === 'driver' ? text(b.vehicle, 60, 'Motorcycle model') : null;
     const color = role === 'driver' ? text(b.color, 30, 'Motorcycle color') : null;
-    const hash = await bcrypt.hash(password, 10);
+    const hash = await bcrypt.hash(password, 12);
     let row: any;
     try {
       row = (
@@ -125,7 +126,7 @@ export class AuthService {
       this.limiter.fail(key);
       throw new BadRequestException('This email is not waiting for a password. Ask the main admin to invite you again.');
     }
-    const done = await this.db.query('UPDATE users SET password_hash = $1, invited_at = NULL WHERE id = $2 AND password_hash IS NULL RETURNING id', [await bcrypt.hash(pw, 10), u.id]);
+    const done = await this.db.query('UPDATE users SET password_hash = $1, invited_at = NULL WHERE id = $2 AND password_hash IS NULL RETURNING id', [await bcrypt.hash(pw, 12), u.id]);
     if (!done.rows.length) throw new BadRequestException('This email is not waiting for a password.');
     return this.reply(u);
   }
@@ -147,7 +148,7 @@ export class AuthService {
     if (u.blocked || u.deleted_at) throw new UnauthorizedException('This account is on hold. Please contact GelloRide.');
     if (u.role === 'admin' && u.totp_enabled) {
       if (!b.otp) throw new UnauthorizedException({ message: 'Enter the 6-digit code from your authenticator app.', mfa: true });
-      if (!verifyTotp(u.totp_secret, b.otp)) {
+      if (!verifyTotp(openText(u.totp_secret), b.otp)) {
         this.limiter.fail(key);
         throw new UnauthorizedException({ message: 'That code is not right. Try the new one.', mfa: true });
       }

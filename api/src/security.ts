@@ -22,6 +22,8 @@ export interface Config {
   publicUrl: string;
   /** Launch setting: only cash bookings are accepted. */
   cashOnly?: boolean;
+  /** Secret for encrypting photos and 2-step secrets (DATA_KEY). */
+  dataKey?: string;
 }
 
 export type Role = 'customer' | 'driver' | 'admin';

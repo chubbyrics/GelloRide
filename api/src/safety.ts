@@ -9,6 +9,7 @@ import { EMAIL_RE, text } from './auth';
 import { Db } from './db';
 import { AuthUser, Config, forgetUser, Limiter, Public, Roles, Super, UUID } from './security';
 import { newSecret, verify } from './totp';
+import { openText, sealText } from './vault';
 
 const ACTIVE = ['pending', 'accepted', 'arrived', 'ongoing'];
 
@@ -184,7 +185,7 @@ export class SafetyService {
     const pw = text(b.password, 200, 'Password')!;
     if (pw.length < 12) throw new BadRequestException('Admin passwords need at least 12 characters.');
     try {
-      const r = (await this.db.query("INSERT INTO users (email, password_hash, full_name, role, admin_level) VALUES ($1,$2,$3,'admin','staff') RETURNING id", [email, await bcrypt.hash(pw, 10), text(b.name, 100, 'Name')])).rows[0] as any;
+      const r = (await this.db.query("INSERT INTO users (email, password_hash, full_name, role, admin_level) VALUES ($1,$2,$3,'admin','staff') RETURNING id", [email, await bcrypt.hash(pw, 12), text(b.name, 100, 'Name')])).rows[0] as any;
       return { id: r.id };
     } catch (e: any) {
       if (e?.code === '23505' || /unique|duplicate/i.test(String(e?.message))) throw new ConflictException('That email already has an account.');
@@ -205,12 +206,12 @@ export class SafetyService {
     const u = (await this.db.query('SELECT email, totp_enabled FROM users WHERE id = $1', [me.id])).rows[0] as any;
     if (u.totp_enabled) throw new BadRequestException('2-step sign-in is already on.');
     const secret = newSecret();
-    await this.db.query('UPDATE users SET totp_secret = $1 WHERE id = $2', [secret, me.id]);
+    await this.db.query('UPDATE users SET totp_secret = $1 WHERE id = $2', [sealText(secret), me.id]);
     return { secret, uri: `otpauth://totp/GelloRide:${encodeURIComponent(u.email)}?secret=${secret}&issuer=GelloRide` };
   }
   async mfaEnable(me: AuthUser, b: any) {
     const u = (await this.db.query('SELECT totp_secret FROM users WHERE id = $1', [me.id])).rows[0] as any;
-    if (!u?.totp_secret || !verify(u.totp_secret, b.code)) throw new BadRequestException('That code is not right.');
+    if (!u?.totp_secret || !verify(openText(u.totp_secret), b.code)) throw new BadRequestException('That code is not right.');
     await this.db.query('UPDATE users SET totp_enabled = true WHERE id = $1', [me.id]);
     return { enabled: true };
   }

@@ -9,6 +9,7 @@ import { Db } from '../src/db';
 import { migrate, seedAdmin, seedInvites } from '../src/migrate';
 import { fareFor } from '../src/rates';
 import { codeAt } from '../src/totp';
+import { sealExisting } from '../src/vault';
 
 const WH = 'whsec_test';
 const config: any = { jwtSecret: 'x'.repeat(40), paymongoWebhookSecret: WH, publicUrl: 'http://x' };
@@ -497,5 +498,25 @@ describe('GelloRide API on Postgres', () => {
     const id = ((await lite.query("SELECT id FROM users WHERE email = 'other@x.ph'")).rows[0] as any).id;
     assert.equal((await call('POST', `/admin/admins/${id}/reinvite`, undefined, admin)).status, 201);
     assert.equal((await call('POST', '/auth/admin-setup', { email: 'other@x.ph', password: 'mychosenpassword1' })).status, 201);
+  });
+
+  it('stores photos and 2-step secrets encrypted', async () => {
+    const t = (await call('POST', '/auth/register', { email: 'enc@x.ph', name: 'Enc', password: 'password1', acceptTerms: true, phone: '09175558888' })).json.token;
+    await photo('selfie', t);
+    const raw = (await lite.query("SELECT data FROM user_photos p JOIN users u ON u.id = p.user_id WHERE u.email = 'enc@x.ph'")).rows[0] as any;
+    const bytes = Buffer.from(raw.data);
+    assert.notEqual(bytes[0], 0xff, 'not a plain JPEG in the database');
+    assert.equal(bytes[0], 1);
+    const res = await fetch(`${base}/me/photo/selfie`, { headers: { authorization: `Bearer ${t}` } });
+    assert.equal(res.status, 200);
+    assert.equal(new Uint8Array(await res.arrayBuffer())[0], 0xff, 'but it reads back as the real picture');
+    // An old plain photo is encrypted on the next start, and still readable.
+    await lite.query("UPDATE user_photos SET data = decode('ffd8ffe000104a464946', 'hex') WHERE user_id = (SELECT id FROM users WHERE email = 'enc@x.ph')");
+    const db: Db = { query: (q, p) => lite.query(q, p as any[]) as any, exec: async (q) => { await lite.exec(q); } };
+    assert.ok((await sealExisting(db)) >= 1);
+    const after = (await lite.query("SELECT data FROM user_photos p JOIN users u ON u.id = p.user_id WHERE u.email = 'enc@x.ph'")).rows[0] as any;
+    assert.equal(Buffer.from(after.data)[0], 1);
+    const secret = ((await lite.query("SELECT totp_secret FROM users WHERE role = 'admin' AND totp_enabled LIMIT 1")).rows[0] as any).totp_secret as string;
+    assert.ok(secret.startsWith('enc1:'), '2-step secret is encrypted');
   });
 });

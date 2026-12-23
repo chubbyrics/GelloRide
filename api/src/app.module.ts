@@ -13,6 +13,7 @@ import { AuthGuard, Config, Public } from './security';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { AdminLogInterceptor, AdminSafetyController, SafetyController, SafetyService } from './safety';
 import { PagesController } from './pages';
+import { initVault } from './vault';
 
 const page = (title: string, text: string) =>
   `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head><body style="font-family:sans-serif;text-align:center;padding:48px 20px;color:#34495F;background:#F4F5EE"><h1>${title}</h1><p>${text}</p></body></html>`;
@@ -39,6 +40,7 @@ export function configureApp(app: any) {
 @Module({})
 export class AppModule {
   static register(db: Db, config: Config): DynamicModule {
+    initVault(config.dataKey, config.jwtSecret);
     return {
       module: AppModule,
       controllers: [HealthController, AuthController, BookingsController, DriverController, PaymentsController, AdminController, PhotosController, ChatController, PlacesController, SafetyController, AdminSafetyController, PagesController],
