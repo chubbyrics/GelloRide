@@ -280,6 +280,13 @@ describe('GelloRide API on Postgres', () => {
     await call('PUT', '/driver/location', { lat: 10.6, lng: 124.84 }, driver);
     const metered = (await call('GET', `/bookings/${bookingId}`, undefined, cust)).json;
     assert.ok(metered.trip_km > 1.0 && metered.trip_km < 1.3, `meter ${metered.trip_km}`);
+    // Standing still with a weak or wobbly GPS must not add distance.
+    await lite.query("UPDATE drivers SET location_at = now() - interval '8 seconds', lat = 10.6, lng = 124.84");
+    await call('PUT', '/driver/location', { lat: 10.60008, lng: 124.84, accuracy: 20 }, driver); // about 9 m
+    await lite.query("UPDATE drivers SET location_at = now() - interval '8 seconds', lat = 10.6, lng = 124.84");
+    await call('PUT', '/driver/location', { lat: 10.6005, lng: 124.84, accuracy: 80 }, driver); // weak fix
+    const still = (await call('GET', `/bookings/${bookingId}`, undefined, cust)).json;
+    assert.equal(still.trip_km, metered.trip_km);
     assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'completed' }, driver)).status, 201);
     assert.equal((await call('POST', `/bookings/${bookingId}/cancel`, undefined, cust)).status, 400);
     const left = await lite.query('SELECT count(*)::int AS n FROM messages WHERE booking_id = $1', [bookingId]);

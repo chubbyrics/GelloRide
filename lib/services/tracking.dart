@@ -137,22 +137,23 @@ class DriverTracker {
     final problem = await locationProblem();
     if (problem != null) return problem;
     active.value = bookingId;
-    _sub = Geolocator.getPositionStream(locationSettings: _settings)
-        .listen((p) {
-          // A weak GPS fix (indoors, under cover) would draw the rider in the wrong place.
-          if (p.accuracy > 100) return;
-          position.value = LatLng(p.latitude, p.longitude);
-          final now = DateTime.now();
-          if (now.difference(_lastWrite) < _every) return;
-          _lastWrite = now;
-          unawaited(
-            Api.call(
-              'PUT',
-              '/driver/location',
-              body: {'lat': p.latitude, 'lng': p.longitude},
-            ).then((_) {}, onError: (Object _) {}),
-          );
-        }, onError: (Object _) {});
+    _sub = Geolocator.getPositionStream(locationSettings: _settings).listen((
+      p,
+    ) {
+      // A weak GPS fix (indoors, under cover) would draw the rider in the wrong place.
+      if (p.accuracy > 100) return;
+      position.value = LatLng(p.latitude, p.longitude);
+      final now = DateTime.now();
+      if (now.difference(_lastWrite) < _every) return;
+      _lastWrite = now;
+      unawaited(
+        Api.call(
+          'PUT',
+          '/driver/location',
+          body: {'lat': p.latitude, 'lng': p.longitude, 'accuracy': p.accuracy},
+        ).then((_) {}, onError: (Object _) {}),
+      );
+    }, onError: (Object _) {});
     return null;
   }
 

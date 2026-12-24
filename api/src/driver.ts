@@ -47,8 +47,12 @@ export class DriverService {
     if (prev?.lat != null && prev.location_at) {
       const km = haversineKm(prev.lat, prev.lng, lat, lng);
       const secs = (Date.now() - new Date(prev.location_at).getTime()) / 1000;
-      // Ignore GPS noise (under 10 m) and jumps (faster than about 150 km/h).
-      if (km >= 0.01 && secs > 0 && (km * 1000) / secs < 42) {
+      // Ignore GPS noise (a weak fix, or movement smaller than the fix's own error)
+      // and jumps (faster than about 150 km/h). Without this, a rider standing
+      // still indoors can "drive" several km on the meter.
+      const acc = typeof b.accuracy === 'number' && b.accuracy >= 0 ? b.accuracy : 0;
+      const noise = Math.max(0.015, acc / 1000);
+      if (acc <= 50 && km >= noise && secs > 0 && (km * 1000) / secs < 42) {
         await this.db.query("UPDATE bookings SET trip_km = trip_km + $1 WHERE driver_id = $2 AND status = 'ongoing'", [km, user.id]);
       }
     }
