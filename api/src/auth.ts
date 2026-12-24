@@ -52,7 +52,7 @@ const plateOf = (v: unknown, required: boolean) => {
 export { plateOf };
 
 /** Bump this when the Terms and Conditions change, so everybody accepts again. */
-export const TERMS_VERSION = '2026-12-24';
+export const TERMS_VERSION = '2026-12-25';
 
 @Injectable()
 export class AuthService {
