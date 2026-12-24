@@ -33,7 +33,7 @@ const point = (p: any, name: string) => ({
 // Which statuses a driver may move a trip to, and from where.
 const DRIVER_STEPS: Record<string, string[]> = {
   arrived: ['accepted'],
-  ongoing: ['accepted', 'arrived'],
+  ongoing: ['arrived'],
   completed: ['accepted', 'arrived', 'ongoing'],
 };
 
@@ -186,6 +186,24 @@ export class BookingsService {
     if (!UUID.test(id)) throw new NotFoundException();
     const from = typeof to === 'string' ? DRIVER_STEPS[to] : undefined;
     if (!from) throw new BadRequestException('Unknown status.');
+    if (to === 'arrived' || to === 'ongoing') {
+      // The rider must really be at the pickup: a fresh GPS fix within 200 m.
+      const p = (await this.db.query(
+        `SELECT b.pickup_lat, b.pickup_lng, d.lat, d.lng, d.location_at FROM bookings b
+         JOIN drivers d ON d.user_id = b.driver_id WHERE b.id = $1 AND b.driver_id = $2`,
+        [id, user.id],
+      )).rows[0];
+      if (p) {
+        const fresh = p.location_at && Date.now() - new Date(p.location_at).getTime() < 120_000;
+        if (!fresh || p.lat == null) {
+          throw new BadRequestException('Your location is not updating. Turn on GPS and try again.');
+        }
+        const away = haversineKm(p.lat, p.lng, p.pickup_lat, p.pickup_lng) * 1000;
+        if (away > 200) {
+          throw new BadRequestException(`You are about ${Math.round(away)} m from the pickup. Go to the pickup point first.`);
+        }
+      }
+    }
     const r = await this.db.query(
       `UPDATE bookings SET status = $1, updated_at = now(),
          started_at = CASE WHEN $1 = 'ongoing' THEN now() ELSE started_at END,

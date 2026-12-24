@@ -139,12 +139,9 @@ class _TrackingScreenState extends State<TrackingScreen> {
         !_isEnded(nb);
     setState(() => _b = nb);
     if (nb.rawStatus == 'ongoing') {
-      final meter =
-          rates[nb.service]?.fare(nb.tripKm, Duration.zero, nb.stores) ??
-          nb.fare;
       Notify.meter(
-        '₱${meter > nb.fare ? meter : nb.fare}',
-        '${nb.tripKm.toStringAsFixed(1)} km · booked fare ₱${nb.fare}',
+        '₱${nb.fare}',
+        '${nb.tripKm.toStringAsFixed(1)} km · fixed fare',
       );
     } else if (stateChanged || _isEnded(nb)) {
       Notify.clearMeter();
@@ -737,9 +734,6 @@ class MeterBar extends StatelessWidget {
         ? Duration.zero
         : DateTime.now().difference(started);
     final km = booking.tripKm;
-    final meter =
-        rates[booking.service]?.fare(km, Duration.zero, booking.stores) ??
-        booking.fare;
     String two(int n) => n.toString().padLeft(2, '0');
     final time = '${two(elapsed.inMinutes)}:${two(elapsed.inSeconds % 60)}';
     Widget cell(String label, String value) => Expanded(
@@ -769,9 +763,9 @@ class MeterBar extends StatelessWidget {
       ),
       child: Column(
         children: [
-          const Text('FARE METER', style: TextStyle(color: Colors.white70)),
+          const Text('FARE (FIXED)', style: TextStyle(color: Colors.white70)),
           Text(
-            '₱${meter > booking.fare ? meter : booking.fare}',
+            '₱${booking.fare}',
             style: const TextStyle(
               color: Colors.white,
               fontSize: 40,
@@ -783,7 +777,7 @@ class MeterBar extends StatelessWidget {
             children: [
               cell('Distance', '${km.toStringAsFixed(1)} km'),
               cell('Time', time),
-              cell('Booked fare', '₱${booking.fare}'),
+              cell('Service', booking.service.label),
             ],
           ),
         ],

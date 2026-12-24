@@ -312,20 +312,41 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
   }
 
   Widget _mainButton() {
-    if (_b.rawStatus == 'accepted') {
-      return FilledButton(
-        onPressed: _busy
-            ? null
-            : () => _run(() => Bookings.step(_b.id, 'arrived')),
-        child: const Text('I have arrived'),
-      );
-    }
-    if (_b.rawStatus == 'arrived') {
-      return FilledButton(
-        onPressed: _busy
-            ? null
-            : () => _run(() => Bookings.step(_b.id, 'ongoing')),
-        child: const Text('Start trip'),
+    final me = _me;
+    final away = me == null
+        ? null
+        : metersBetween(
+            me.latitude,
+            me.longitude,
+            _pickup.latitude,
+            _pickup.longitude,
+          );
+    final atPickup = away != null && away <= 200;
+    final farText = away == null
+        ? 'Waiting for your GPS...'
+        : 'You are ${away < 1000 ? '${away.round()} m' : '${(away / 1000).toStringAsFixed(1)} km'} from the pickup';
+    if (_b.rawStatus == 'accepted' || _b.rawStatus == 'arrived') {
+      final arrive = _b.rawStatus == 'accepted';
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FilledButton(
+            onPressed: _busy || !atPickup
+                ? null
+                : () => _run(
+                    () => Bookings.step(_b.id, arrive ? 'arrived' : 'ongoing'),
+                  ),
+            child: Text(arrive ? 'I have arrived' : 'Start trip'),
+          ),
+          if (!atPickup)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                '$farText. Go to the pickup first.',
+                style: const TextStyle(color: Brand.muted, fontSize: 12),
+              ),
+            ),
+        ],
       );
     }
     return FilledButton(

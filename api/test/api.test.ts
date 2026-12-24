@@ -265,10 +265,21 @@ describe('GelloRide API on Postgres', () => {
 
   it('follows the trip steps in order', async () => {
     assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'nonsense' }, driver)).status, 400);
+    // The rider must be at the pickup (within 200 m) before arriving or starting.
+    await call('PUT', '/driver/location', { lat: 10.14, lng: 124.84 }, driver); // about 900 m away
+    const far = await call('POST', `/bookings/${bookingId}/status`, { status: 'arrived' }, driver);
+    assert.equal(far.status, 400);
+    assert.match(far.json.message, /pickup/);
+    await call('PUT', '/driver/location', { lat: pickup.lat, lng: pickup.lng }, driver);
+    // Cannot start a trip without arriving first.
+    assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'ongoing' }, driver)).status, 400);
     assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'arrived' }, driver)).status, 201);
-    // Moving before the trip starts is not metered.
-    await call('PUT', '/driver/location', { lat: 10.14, lng: 124.84 }, driver);
+    // A stale location is refused too.
+    await lite.query("UPDATE drivers SET location_at = now() - interval '10 minutes'");
+    assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'ongoing' }, driver)).status, 400);
+    await call('PUT', '/driver/location', { lat: pickup.lat, lng: pickup.lng }, driver);
     assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'ongoing' }, driver)).status, 201);
+    await lite.query('UPDATE drivers SET lat = 10.14, lng = 124.84');
     const started = (await call('GET', `/bookings/${bookingId}`, undefined, cust)).json;
     assert.equal(started.trip_km, 0);
     assert.ok(started.started_at);
