@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../core/booking.dart';
-import '../core/config.dart';
 import '../core/meter.dart';
 import '../core/theme.dart';
 import '../services/api.dart';
