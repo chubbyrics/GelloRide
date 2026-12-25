@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../core/booking.dart';
+import '../core/config.dart';
 import '../core/meter.dart';
 import '../core/theme.dart';
 import '../services/api.dart';
@@ -139,8 +140,8 @@ class _TrackingScreenState extends State<TrackingScreen> {
     setState(() => _b = nb);
     if (nb.rawStatus == 'ongoing') {
       Notify.meter(
-        '₱${nb.fare}',
-        '${nb.tripKm.toStringAsFixed(1)} km · fixed fare',
+        '₱${meterFare(nb)}',
+        '${nb.tripKm.toStringAsFixed(1)} km · fare ₱${nb.fare}',
       );
     } else if (stateChanged || _isEnded(nb)) {
       Notify.clearMeter();
@@ -762,9 +763,9 @@ class MeterBar extends StatelessWidget {
       ),
       child: Column(
         children: [
-          const Text('FARE (FIXED)', style: TextStyle(color: Colors.white70)),
+          const Text('FARE METER', style: TextStyle(color: Colors.white70)),
           Text(
-            '₱${booking.fare}',
+            '₱${meterFare(booking)}',
             style: const TextStyle(
               color: Colors.white,
               fontSize: 40,
@@ -776,7 +777,7 @@ class MeterBar extends StatelessWidget {
             children: [
               cell('Distance', '${km.toStringAsFixed(1)} km'),
               cell('Time', time),
-              cell('Service', booking.service.label),
+              cell('Fare', '₱${booking.fare}'),
             ],
           ),
         ],
@@ -872,4 +873,14 @@ class _ArrivalTrack extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// The running meter: counts up with the real distance from the base fare,
+/// but never goes above the fare fixed at booking, so the customer and the
+/// rider always see the same final amount.
+int meterFare(Booking b) {
+  final r = rates[b.service];
+  if (r == null) return b.fare;
+  final running = r.fare(b.tripKm, Duration.zero, b.stores);
+  return running < b.fare ? running : b.fare;
 }

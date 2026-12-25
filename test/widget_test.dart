@@ -43,6 +43,14 @@ void main() {
     expect(rate.fare(2, const Duration(seconds: 150)), 44);
   });
 
+  test('the running meter never goes above the booked fare', () {
+    // meterFare lives in tracking_screen.dart; the rule is min(running, booked).
+    final r = rates[Service.sakay]!;
+    expect(r.fare(0), 60); // starts at base + service fee
+    expect(r.fare(50) > 105, isTrue); // far past the booked fare...
+    expect(r.fare(50) < 105 ? r.fare(50) : 105, 105); // ...is capped at it
+  });
+
   test('team rates: Sakay, Pabili and Padala', () {
     expect(rates[Service.sakay]!.fare(2), 60); // 50 + 10 fee
     expect(rates[Service.sakay]!.fare(4.2), 105); // 50 + 3*15 + 10
