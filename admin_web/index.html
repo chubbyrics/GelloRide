@@ -558,11 +558,26 @@ body.staff .superonly{display:none!important}
       try { await api('POST', '/admin/bookings/' + encodeURIComponent(id) + '/cancel'); } catch (err) { showMsg(err.message); }
       refresh();
     };
+    const tripId = (b) => String(b.id).slice(0, 8).toUpperCase();
+    const showTrip = (b) => {
+      const when = (x) => x ? new Date(x).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+      const rowsInfo = [
+        ['Trip ID', tripId(b)], ['Booked', when(b.created_at)], ['Service', b.service], ['Status', b.status],
+        ['Customer', b.customer_name || '—'], ['Customer mobile', b.customer_mobile || '—'], ['Driver', b.driver_name || '—'],
+        ['Pickup', b.pickup_label], ['Drop-off', b.drop_label], ['Distance', b.km != null ? Number(b.km).toFixed(1) + ' km' : '—'],
+        ['Shops (Pabili)', b.service === 'pabili' ? String(b.stores || 1) : '—'],
+        ['Fare', peso(b.fare)], ['Payment', b.payment_method + ' · ' + b.payment_status], ['Note', b.note || '—'],
+      ];
+      const m = el('div', { class: 'modal', onclick: (e) => { if (e.target === m) m.remove(); } },
+        el('div', { class: 'formcard' }, el('h2', {}, 'Trip ' + tripId(b)),
+          el('table', {}, el('tbody', {}, rowsInfo.map(([k, v]) => el('tr', {}, el('td', { style: 'color:#667;white-space:nowrap' }, k), el('td', {}, String(v)))))),
+          el('div', { class: 'actions', style: 'margin-top:14px' }, el('button', { class: 'btn ghost', onclick: () => m.remove() }, 'Close'))));
+      document.body.append(m);
+    };
     const rows = list.map((b) => el('tr', {},
       el('td', {}, new Date(b.created_at).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' })),
-      el('td', {}, b.customer_name || ''),
+      el('td', {}, el('a', { href: '#', style: 'font-weight:700;font-family:monospace', onclick: (e) => { e.preventDefault(); showTrip(b); } }, tripId(b))),
       el('td', {}, b.service),
-      el('td', {}, b.pickup_label + ' → ' + b.drop_label),
       el('td', {}, peso(b.fare)),
       el('td', {}, b.payment_method + ' · ', el('span', { class: 'pill ' + (b.payment_status === 'paid' ? 'ok' : b.payment_status === 'review' ? 'bad' : '') }, b.payment_status)),
       el('td', {}, el('span', { class: 'pill' }, b.status)),
@@ -573,7 +588,7 @@ body.staff .superonly{display:none!important}
           ? el('button', { class: 'btn ghost danger', onclick: () => cancelBooking(b.id) }, 'Cancel') : '')));
     $('bookings').replaceChildren(el('div', { class: 'card' }, el('div', { class: 'row' }, select),
       list.length ? el('div', { class: 'scroll' }, el('table', {},
-        el('thead', {}, el('tr', {}, ['When', 'Customer', 'Service', 'Trip', 'Fare', 'Payment', 'Status', 'Driver', ''].map((h) => el('th', {}, h)))),
+        el('thead', {}, el('tr', {}, ['When', 'Trip ID', 'Service', 'Fare', 'Payment', 'Status', 'Driver', ''].map((h) => el('th', {}, h)))),
         el('tbody', {}, rows))) : el('p', {}, 'Nothing here.')));
   }
 

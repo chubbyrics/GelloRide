@@ -284,8 +284,11 @@ class _RideMapState extends State<RideMap> {
             if (driver != null) _rider(driver),
           ],
         ),
-        const SimpleAttributionWidget(
-          source: Text('OpenStreetMap contributors'),
+        // OpenStreetMap's licence requires credit. It stays, but folded into a
+        // small (i) button instead of text across the map.
+        const RichAttributionWidget(
+          showFlutterMapAttribution: false,
+          attributions: [TextSourceAttribution('OpenStreetMap contributors')],
         ),
       ],
     );
