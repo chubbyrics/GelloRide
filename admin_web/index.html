@@ -556,6 +556,11 @@ body.staff .superonly{display:none!important}
       [0, 1, 2, 3, 4, 5, 6, 7].map((i) => el('option', { value: String(i) }, i === 0 ? 'This week' : i === 1 ? 'Last week' : i + ' weeks ago')));
     weekSel.value = String(earnBack);
     const t = r.total;
+    const adminCount = Math.max(1, Number(saved('gr_admins')) || 5);
+    const runCost = Math.max(0, Number(saved('gr_cost')) || 0);
+    const pool = Math.max(0, t.owes - runCost);
+    const each = Math.floor(pool / adminCount);
+    const leftover = pool - each * adminCount;
     const rows = r.riders.map((x) => el('tr', {}, el('td', {}, x.name), el('td', {}, String(x.trips)), el('td', {}, peso(x.fares)), el('td', {}, peso(x.serviceFees)),
       el('td', {}, peso(x.income)), el('td', {}, el('b', {}, peso(x.adminFee))), el('td', {}, peso(x.keep)), el('td', {}, el('b', {}, peso(x.owes)))));
     $('earnings').replaceChildren(el('div', { class: 'card' },
@@ -565,6 +570,19 @@ body.staff .superonly{display:none!important}
         el('div', {}, el('div', { class: 'muted' }, 'GelloRide share (' + r.adminFeePct + '%)'), el('div', { class: 'big' }, peso(t.adminFee))),
         el('div', {}, el('div', { class: 'muted' }, 'Service fees'), el('div', { class: 'big' }, peso(t.serviceFees))),
         el('div', {}, el('div', { class: 'muted' }, 'Riders pay GelloRide'), el('div', { class: 'big' }, peso(t.owes)))),
+      el('div', { class: 'card', style: 'background:var(--ice);margin-bottom:14px' }, el('h3', {}, 'Split between the admins'),
+        el('p', { class: 'muted', style: 'margin:0 0 8px' }, 'Money GelloRide receives this week = service fees + the ' + r.adminFeePct + '% share. Take off the app running costs (server, SMS, maps), then it is split equally.'),
+        el('div', { class: 'inline' },
+          el('label', {}, 'Number of admins ', el('input', { type: 'number', min: '1', value: String(adminCount), style: 'width:80px', onchange: (e) => { keep('gr_admins', String(Math.max(1, Math.floor(Number(e.target.value) || 1)))); renderEarnings(); } })),
+          el('label', {}, 'Running costs for this week (₱) ', el('input', { type: 'number', min: '0', value: String(runCost), style: 'width:110px', onchange: (e) => { keep('gr_cost', String(Math.max(0, Number(e.target.value) || 0))); renderEarnings(); } }))),
+        el('table', {}, el('tbody', {},
+          el('tr', {}, el('td', {}, 'Service fees (₱10 per trip, ₱10 per shop for Pabili)'), el('td', {}, peso(t.serviceFees))),
+          el('tr', {}, el('td', {}, r.adminFeePct + '% share of rider income'), el('td', {}, peso(t.adminFee))),
+          el('tr', {}, el('td', {}, el('b', {}, 'Riders pay GelloRide')), el('td', {}, el('b', {}, peso(t.owes)))),
+          el('tr', {}, el('td', {}, 'Less running costs'), el('td', {}, '- ' + peso(runCost))),
+          el('tr', {}, el('td', {}, el('b', {}, 'To share between ' + adminCount + ' admin' + (adminCount === 1 ? '' : 's'))), el('td', {}, el('b', {}, peso(pool)))),
+          el('tr', {}, el('td', {}, el('b', {}, 'Each admin receives')), el('td', { class: 'big' }, peso(each))))),
+        leftover ? el('p', { class: 'muted', style: 'margin:6px 0 0' }, peso(leftover) + ' left over after splitting evenly.') : ''),
       r.riders.length ? el('div', { class: 'scroll' }, el('table', {},
         el('thead', {}, el('tr', {}, ['Rider', 'Trips', 'Collected', 'Service fees', 'Rider income', r.adminFeePct + '% share', 'Rider keeps', 'Rider pays GelloRide'].map((h) => el('th', {}, h)))),
         el('tbody', {}, rows, el('tr', {}, el('td', {}, el('b', {}, 'Total')), el('td', {}, String(t.trips)), el('td', {}, peso(t.fares)), el('td', {}, peso(t.serviceFees)),
