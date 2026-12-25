@@ -11,6 +11,7 @@ import '../core/theme.dart';
 import '../services/api.dart';
 import '../services/auth.dart';
 import '../services/bookings.dart';
+import '../widgets/cancel_reason.dart';
 import '../services/driver_status.dart';
 import '../services/payments.dart';
 import '../services/tracking.dart';
@@ -247,7 +248,19 @@ class _BookingListState extends State<BookingList> {
       ];
     }
     final cancel = TextButton(
-      onPressed: () => _run(() => Bookings.cancel(b.id)),
+      onPressed: () async {
+        if (widget.session.role == Role.admin) {
+          await _run(() => Bookings.cancel(b.id, reason: 'Cancelled by admin'));
+          return;
+        }
+        final reason = await askCancelReason(
+          context,
+          rider: false,
+          title: 'Cancel this booking?',
+        );
+        if (reason != null)
+          await _run(() => Bookings.cancel(b.id, reason: reason));
+      },
       child: const Text('Cancel'),
     );
     return switch (widget.session.role) {
@@ -322,7 +335,18 @@ class _BookingListState extends State<BookingList> {
           ),
         if (isOnline && (b.rawStatus == 'accepted' || b.rawStatus == 'arrived'))
           TextButton(
-            onPressed: () => _run(() => Bookings.cancel(b.id)),
+            onPressed: () async {
+              final reason = await askCancelReason(
+                context,
+                rider: true,
+                title: 'Give up this job?',
+                message: 'The job goes back to other riders.',
+                confirm: 'Give up job',
+              );
+              if (reason != null) {
+                await _run(() => Bookings.cancel(b.id, reason: reason));
+              }
+            },
             child: const Text('Give up job'),
           ),
       ],

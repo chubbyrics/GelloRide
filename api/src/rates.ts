@@ -41,3 +41,35 @@ export function billableKm(claimed: number, straight: number): number {
   const hi = straight * 3 + 1;
   return Math.min(Math.max(claimed, lo), hi);
 }
+
+/** Part of the fare that is the GelloRide service fee (shown on the receipt, kept by the company). */
+export function serviceFeeFor(service: Service, stores = 1): number {
+  const x = RATES[service];
+  return x.serviceFee * (x.perStore ? Math.max(1, stores) : 1);
+}
+
+/** GelloRide takes this percent of a rider's weekly income (fares without the service fee). */
+export const ADMIN_FEE_PCT = 18;
+
+/** One rider's week: what was collected, what is the rider's income, what the rider owes GelloRide. */
+export function weekTotals(trips: number, fares: number, serviceFees: number) {
+  const income = fares - serviceFees;
+  const adminFee = Math.round((income * ADMIN_FEE_PCT) / 100);
+  return {
+    trips,
+    fares,
+    serviceFees,
+    income,
+    adminFee,
+    keep: income - adminFee,
+    owes: serviceFees + adminFee,
+  };
+}
+
+/** Monday of the week (Philippine time) as YYYY-MM-DD; `back` goes that many weeks earlier. */
+export function weekStart(back = 0, now = Date.now()): string {
+  const d = new Date(now + 8 * 3600_000);
+  const dow = (d.getUTCDay() + 6) % 7; // Monday = 0
+  d.setUTCDate(d.getUTCDate() - dow - back * 7);
+  return d.toISOString().slice(0, 10);
+}

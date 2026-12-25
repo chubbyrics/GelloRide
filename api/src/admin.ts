@@ -1,4 +1,5 @@
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Inject, Injectable, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { ADMIN_FEE_PCT, weekStart, weekTotals } from './rates';
 import * as bcrypt from 'bcryptjs';
 import { phoneOf, plateOf, text } from './auth';
 import { Db } from './db';
@@ -225,11 +226,12 @@ export class AdminService {
     return { id };
   }
 
-  async cancelBooking(id: string) {
+  async cancelBooking(id: string, reason?: unknown) {
     if (!UUID.test(id)) throw new NotFoundException();
+    const why = typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 200) : 'Cancelled by admin';
     const r = await this.db.query(
-      "UPDATE bookings SET cancelled_after_accept = (driver_id IS NOT NULL), cancelled_by = 'admin', status = 'cancelled', updated_at = now() WHERE id = $1 AND status IN ('pending','accepted','arrived','ongoing') RETURNING id",
-      [id],
+      "UPDATE bookings SET cancelled_after_accept = (driver_id IS NOT NULL), cancelled_by = 'admin', cancel_reason = $2, status = 'cancelled', updated_at = now() WHERE id = $1 AND status IN ('pending','accepted','arrived','ongoing') RETURNING id",
+      [id, why],
     );
     if (!r.rows.length) throw new BadRequestException('This booking is already finished.');
     await this.db.query('DELETE FROM messages WHERE booking_id = $1', [id]);
@@ -268,6 +270,29 @@ export class AdminService {
     ).rows;
   }
 
+  /** Every rider's completed trips for one week (Monday to Sunday, Philippine time) with GelloRide's cut. */
+  async earnings(back: number) {
+    const b = Math.min(Math.max(Math.floor(back), 0), 52);
+    const start = weekStart(b);
+    const rows = (
+      await this.db.query(
+        `SELECT b.driver_id AS id, u.full_name, count(*)::int AS trips, sum(b.fare)::int AS fares, sum(b.service_fee)::int AS fees
+         FROM bookings b JOIN users u ON u.id = b.driver_id
+         WHERE b.status = 'completed'
+           AND (b.updated_at AT TIME ZONE 'Asia/Manila') >= $1::timestamp
+           AND (b.updated_at AT TIME ZONE 'Asia/Manila') < $1::timestamp + interval '7 days'
+         GROUP BY b.driver_id, u.full_name ORDER BY fares DESC`,
+        [start],
+      )
+    ).rows as any[];
+    const riders = rows.map((r) => ({ id: r.id, name: r.full_name, ...weekTotals(r.trips, r.fares, r.fees) }));
+    const total = riders.reduce(
+      (t, r) => weekTotalsAdd(t, r),
+      { trips: 0, fares: 0, serviceFees: 0, income: 0, adminFee: 0, keep: 0, owes: 0 },
+    );
+    return { weekStart: start, adminFeePct: ADMIN_FEE_PCT, riders, total };
+  }
+
   async markRefunded(id: string) {
     if (!UUID.test(id)) throw new NotFoundException();
     const r = await this.db.query(
@@ -293,7 +318,18 @@ export class AdminController {
   @Super() @Post('users') createUser(@Body() b: any) { return this.s.createUser(b ?? {}); }
   @Super() @Patch('users/:id') updateUser(@Param('id') id: string, @Body() b: any) { return this.s.updateUser(id, b ?? {}); }
   @Super() @Delete('users/:id') deleteUser(@Param('id') id: string) { return this.s.deleteUser(id); }
-  @Post('bookings/:id/cancel') cancelBooking(@Param('id') id: string) { return this.s.cancelBooking(id); }
+  @Post('bookings/:id/cancel') cancelBooking(@Param('id') id: string, @Body() b: any) { return this.s.cancelBooking(id, b?.reason); }
+  @Get('earnings') earnings(@Query('back') back?: string) { return this.s.earnings(Number(back) || 0); }
   @Get('bookings') bookings(@Query('flag') flag?: string) { return this.s.bookings(flag); }
   @Post('bookings/:id/refunded') refunded(@Param('id') id: string) { return this.s.markRefunded(id); }
 }
+
+const weekTotalsAdd = (t: any, r: any) => ({
+  trips: t.trips + r.trips,
+  fares: t.fares + r.fares,
+  serviceFees: t.serviceFees + r.serviceFees,
+  income: t.income + r.income,
+  adminFee: t.adminFee + r.adminFee,
+  keep: t.keep + r.keep,
+  owes: t.owes + r.owes,
+});

@@ -107,7 +107,7 @@ class _EditBookingScreenState extends State<EditBookingScreen> {
 
   Widget _placeTile(bool isPickup) {
     final place = isPickup ? _pickup : _drop;
-    final editable = !isPickup || _waiting;
+    final editable = _waiting;
     return ListTile(
       leading: Icon(
         isPickup ? Icons.trip_origin : Icons.location_on,
@@ -133,7 +133,7 @@ class _EditBookingScreenState extends State<EditBookingScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           Text(
-            _waiting ? 'No rider yet, so you can change anything.' : 'Your rider is already on the way. You can change the destination and the note. To change the pickup, cancel and book again.',
+            _waiting ? 'No rider yet, so you can change anything.' : 'Your rider is already on the way. You can only change the note. To change the pickup or destination, cancel and book again.',
             style: const TextStyle(color: Brand.muted),
           ),
           const SizedBox(height: 8),

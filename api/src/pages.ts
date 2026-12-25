@@ -59,7 +59,7 @@ export class PagesController {
   terms() { return shell('Terms and Conditions', `<h1>Terms and Conditions</h1><p class="muted">Test version. To be reviewed by a lawyer before launch.</p>${TERMS}`); }
   @Public() @Get('delete-account') @Header('Content-Type', 'text/html')
   deleteAccount() { return shell('Delete account', DELETE_PAGE, DELETE_JS); }
-  @Public() @Get('t/:token') @Header('Content-Type', 'text/html') @Header('Referrer-Policy', 'no-referrer')
+  @Public() @Get('t/:token') @Header('Content-Type', 'text/html') @Header('Referrer-Policy', 'strict-origin')
   trip(@Param('token') token: string) {
     return shell('Live trip', TRIP, TRIP_JS(/^[A-Za-z0-9_-]{10,64}$/.test(token) ? token : ''));
   }

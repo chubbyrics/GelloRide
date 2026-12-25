@@ -9,6 +9,7 @@ import '../services/auth.dart';
 import '../services/payments.dart';
 import '../services/safety.dart';
 import 'auth_gate.dart';
+import 'earnings_screen.dart';
 import 'meter_screen.dart';
 import 'payments.dart';
 import 'terms_screen.dart';
@@ -215,6 +216,19 @@ class _AccountTabState extends State<AccountTab> {
               leading: const Icon(Icons.two_wheeler, color: Brand.blue),
               title: Text('${_s.color} ${_s.vehicle}'.trim()),
               subtitle: Text('Plate ${_s.plate}'),
+            ),
+          ),
+        if (driver && isOnline)
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.payments_outlined, color: Brand.blue),
+              title: const Text('My earnings'),
+              subtitle: const Text('Weekly income and the GelloRide share'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const EarningsScreen()),
+              ),
             ),
           ),
         if (driver && isOnline)

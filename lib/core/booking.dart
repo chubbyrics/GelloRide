@@ -56,6 +56,7 @@ class Booking {
     this.driverRating,
     this.tripKm = 0,
     this.stores = 1,
+    this.serviceFee = 0,
     this.startedAt,
     this.lastMsgId,
     this.lastMsgSender,
@@ -89,6 +90,9 @@ class Booking {
 
   /// Pabili: number of shops (service fee is per shop).
   final int stores;
+
+  /// Part of [fare] that is the GelloRide service fee (shown on the receipt).
+  final int serviceFee;
   final DateTime? startedAt;
 
   /// Last chat message id and who sent it, for the unread dot.
@@ -134,6 +138,7 @@ class Booking {
     'km': km,
     'fare': fare,
     'stores': stores,
+    'service_fee': serviceFee,
     'payment': payment.name,
     'status': status.name,
     'driver_id': driverId,
@@ -173,6 +178,7 @@ class Booking {
     driverColor: (j['driver_color'] as String?) ?? '',
     tripKm: (j['trip_km'] as num?)?.toDouble() ?? 0,
     stores: (j['stores'] as num?)?.toInt() ?? 1,
+    serviceFee: (j['service_fee'] as num?)?.toInt() ?? 0,
     startedAt: j['started_at'] == null
         ? null
         : DateTime.parse(j['started_at'] as String).toLocal(),
@@ -197,6 +203,7 @@ class Booking {
     km: (j['km'] as num).toDouble(),
     fare: (j['fare'] as num).toInt(),
     stores: (j['stores'] as num?)?.toInt() ?? 1,
+    serviceFee: (j['service_fee'] as num?)?.toInt() ?? 0,
     payment: Payment.values.byName(j['payment'] as String),
     status: BookingStatus.values.byName(j['status'] as String),
     driverId: j['driver_id'] as String?,

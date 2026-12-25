@@ -59,7 +59,10 @@ label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
 .muted{color:var(--muted)}
 .hide{display:none!important}
 body.staff .superonly{display:none!important}
-.sos{background:#fde3dc;border:1px solid var(--accent)}
+.sos{background:#fde3dc;border:2px solid #b3261e;color:#4a0e08}
+.sos h3,.sos td,.sos th,.sos p{color:#4a0e08}.sos a{color:#8c1d18;font-weight:700}
+.sos button{background:#b3261e;border-color:#b3261e;color:#fff;font-weight:700}
+@media (prefers-color-scheme:dark){.sos{background:#4d1814;border-color:#ff8a73;color:#ffe9e4}.sos h3,.sos td,.sos th,.sos p{color:#ffe9e4}.sos a{color:#ffb4a5}.sos button{background:#ff8a73;border-color:#ff8a73;color:#3a0a05}}
 </style>
 </head>
 <body>
@@ -88,6 +91,7 @@ body.staff .superonly{display:none!important}
       <button data-tab="drivers">Drivers</button>
       <button data-tab="customers">Customers</button>
       <button data-tab="bookings">Bookings</button>
+      <button data-tab="earnings">Earnings</button>
       <button data-tab="safety">Safety</button>
       <button data-tab="security">Security</button>
       <button data-tab="places">Places</button>
@@ -102,6 +106,7 @@ body.staff .superonly{display:none!important}
     <section id="drivers" class="hide"></section>
     <section id="customers" class="hide"></section>
     <section id="bookings" class="hide"></section>
+    <section id="earnings" class="hide"></section>
     <section id="safety" class="hide"></section>
     <section id="security" class="hide"></section>
     <section id="places" class="hide"></section>
@@ -192,7 +197,7 @@ body.staff .superonly{display:none!important}
       level = (data.user && data.user.level) || 'super'; store.set('gr_level', level); canReveal = !!(data.user && data.user.reveal); store.set('gr_reveal', canReveal ? '1' : null); store.set('gr_full', null); $('otp').value = ''; $('otpBox').classList.add('hide');
       token = data.token; store.set('gr_token', token);
       $('password').value = ''; $('password2').value = '';
-      if (setupMode) { setupMode = false; $('confirmBox').classList.add('hide'); $('loginBtn').textContent = 'Log in'; $('firstTime').textContent = 'First time? Create your password'; tab = 'security'; for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === 'security'); for (const id of ['dash', 'monitor', 'drivers', 'customers', 'bookings', 'safety', 'security', 'places']) $(id).classList.toggle('hide', id !== 'security'); }
+      if (setupMode) { setupMode = false; $('confirmBox').classList.add('hide'); $('loginBtn').textContent = 'Log in'; $('firstTime').textContent = 'First time? Create your password'; tab = 'security'; for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === 'security'); for (const id of ['dash', 'monitor', 'drivers', 'customers', 'bookings', 'earnings', 'safety', 'security', 'places']) $(id).classList.toggle('hide', id !== 'security'); }
       start();
     } catch (err) {
       msg.textContent = err instanceof TypeError ? 'Cannot reach the server. Check the address.' : err.message;
@@ -208,7 +213,7 @@ body.staff .superonly{display:none!important}
     const t = e.target.closest('button'); if (!t) return;
     tab = t.dataset.tab;
     for (const b of $('tabs').children) b.classList.toggle('on', b === t);
-    for (const id of ['dash', 'monitor', 'drivers', 'customers', 'bookings', 'safety', 'security', 'places']) $(id).classList.toggle('hide', id !== tab);
+    for (const id of ['dash', 'monitor', 'drivers', 'customers', 'bookings', 'earnings', 'safety', 'security', 'places']) $(id).classList.toggle('hide', id !== tab);
     refresh();
   });
 
@@ -229,6 +234,7 @@ body.staff .superonly{display:none!important}
       else if (tab === 'monitor') await renderMonitor();
       else if (tab === 'drivers') await renderDrivers();
       else if (tab === 'customers') await renderCustomers();
+      else if (tab === 'earnings') await renderEarnings();
       else if (tab === 'places') await renderPlaces();
       else if (tab === 'safety') await renderSafety();
       else if (tab === 'security') await renderSecurity();
@@ -540,6 +546,32 @@ body.staff .superonly{display:none!important}
       el('tbody', {}, rows))) : el('p', { class: 'muted' }, 'No places yet. Add the landmarks people ask for most.'));
   }
 
+  let earnBack = 0;
+  async function renderEarnings() {
+    const r = await api('GET', '/admin/earnings?back=' + earnBack);
+    const start = new Date(r.weekStart + 'T00:00:00');
+    const end = new Date(start.getTime() + 6 * 864e5);
+    const fmt = (d) => d.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
+    const weekSel = el('select', { onchange: (e) => { earnBack = Number(e.target.value); refresh(); } },
+      [0, 1, 2, 3, 4, 5, 6, 7].map((i) => el('option', { value: String(i) }, i === 0 ? 'This week' : i === 1 ? 'Last week' : i + ' weeks ago')));
+    weekSel.value = String(earnBack);
+    const t = r.total;
+    const rows = r.riders.map((x) => el('tr', {}, el('td', {}, x.name), el('td', {}, String(x.trips)), el('td', {}, peso(x.fares)), el('td', {}, peso(x.serviceFees)),
+      el('td', {}, peso(x.income)), el('td', {}, el('b', {}, peso(x.adminFee))), el('td', {}, peso(x.keep)), el('td', {}, el('b', {}, peso(x.owes)))));
+    $('earnings').replaceChildren(el('div', { class: 'card' },
+      el('div', { class: 'row' }, weekSel, el('span', { class: 'muted' }, fmt(start) + ' to ' + fmt(end) + ' (Monday to Sunday)')),
+      el('div', { class: 'note' }, 'Rider income = fares collected without the service fee. GelloRide takes ' + r.adminFeePct + '% of that income each week. "Rider pays GelloRide" = service fees + the ' + r.adminFeePct + '% share (riders collect cash, so this is what they hand over).'),
+      el('div', { class: 'two' },
+        el('div', {}, el('div', { class: 'muted' }, 'GelloRide share (' + r.adminFeePct + '%)'), el('div', { class: 'big' }, peso(t.adminFee))),
+        el('div', {}, el('div', { class: 'muted' }, 'Service fees'), el('div', { class: 'big' }, peso(t.serviceFees))),
+        el('div', {}, el('div', { class: 'muted' }, 'Riders pay GelloRide'), el('div', { class: 'big' }, peso(t.owes)))),
+      r.riders.length ? el('div', { class: 'scroll' }, el('table', {},
+        el('thead', {}, el('tr', {}, ['Rider', 'Trips', 'Collected', 'Service fees', 'Rider income', r.adminFeePct + '% share', 'Rider keeps', 'Rider pays GelloRide'].map((h) => el('th', {}, h)))),
+        el('tbody', {}, rows, el('tr', {}, el('td', {}, el('b', {}, 'Total')), el('td', {}, String(t.trips)), el('td', {}, peso(t.fares)), el('td', {}, peso(t.serviceFees)),
+          el('td', {}, peso(t.income)), el('td', {}, el('b', {}, peso(t.adminFee))), el('td', {}, peso(t.keep)), el('td', {}, el('b', {}, peso(t.owes)))))))
+        : el('p', { class: 'muted' }, 'No finished trips this week.')));
+  }
+
   async function renderBookings() {
     const list = await api('GET', '/admin/bookings' + (bookingFilter ? '?flag=' + bookingFilter : ''));
     const select = el('select', { onchange: (e) => { bookingFilter = e.target.value; refresh(); } },
@@ -554,8 +586,9 @@ body.staff .superonly{display:none!important}
       refresh();
     };
     const cancelBooking = async (id) => {
-      if (!confirm('Cancel this booking? The customer and rider will see it as cancelled.')) return;
-      try { await api('POST', '/admin/bookings/' + encodeURIComponent(id) + '/cancel'); } catch (err) { showMsg(err.message); }
+      const reason = prompt('Cancel this booking? The customer and rider will see it as cancelled.\nWhy are you cancelling it?');
+      if (!reason || !reason.trim()) return;
+      try { await api('POST', '/admin/bookings/' + encodeURIComponent(id) + '/cancel', { reason }); } catch (err) { showMsg(err.message); }
       refresh();
     };
     const tripId = (b) => String(b.id).slice(0, 8).toUpperCase();
@@ -566,7 +599,7 @@ body.staff .superonly{display:none!important}
         ['Customer', b.customer_name || '—'], ['Customer mobile', b.customer_mobile || '—'], ['Driver', b.driver_name || '—'],
         ['Pickup', b.pickup_label], ['Drop-off', b.drop_label], ['Distance', b.km != null ? Number(b.km).toFixed(1) + ' km' : '—'],
         ['Shops (Pabili)', b.service === 'pabili' ? String(b.stores || 1) : '—'],
-        ['Fare', peso(b.fare)], ['Payment', b.payment_method + ' · ' + b.payment_status], ['Note', b.note || '—'],
+        ['Fare (without service fee)', peso(b.fare - (b.service_fee || 0))], ['Service fee', peso(b.service_fee || 0)], ['Total', peso(b.fare)], ['Payment', b.payment_method + ' · ' + b.payment_status], ['Note', b.note || '—'], ['Cancel reason', b.status === 'cancelled' ? ((b.cancelled_by || '') + ': ' + (b.cancel_reason || '—')) : '—'],
       ];
       const m = el('div', { class: 'modal', onclick: (e) => { if (e.target === m) m.remove(); } },
         el('div', { class: 'formcard' }, el('h2', {}, 'Trip ' + tripId(b)),

@@ -7,7 +7,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule, configureApp } from '../src/app.module';
 import { Db } from '../src/db';
 import { migrate, seedAdmin, seedInvites } from '../src/migrate';
-import { fareFor } from '../src/rates';
+import { fareFor, weekStart, weekTotals } from '../src/rates';
 import { codeAt } from '../src/totp';
 import { sealExisting } from '../src/vault';
 
@@ -146,6 +146,29 @@ describe('GelloRide API on Postgres', () => {
     assert.equal(e.fare, fareFor('sakay', e.km));
   });
 
+  it('computes the weekly rider earnings with the 18% admin fee', async () => {
+    assert.deepEqual(weekTotals(3, 200, 30), { trips: 3, fares: 200, serviceFees: 30, income: 170, adminFee: 31, keep: 139, owes: 61 });
+    assert.equal(weekStart(0, Date.parse('2026-12-26T10:00:00+08:00')), '2026-12-21'); // a Saturday
+    assert.equal(weekStart(1, Date.parse('2026-12-21T00:30:00+08:00')), '2026-12-14'); // Monday morning
+    const mine = (await call('GET', '/driver/earnings', undefined, driver)).json;
+    assert.equal(mine.adminFeePct, 18);
+    assert.equal(mine.weeks.length, 8);
+    const all = (await call('GET', '/admin/earnings', undefined, admin)).json;
+    assert.equal(all.adminFeePct, 18);
+    assert.ok(Array.isArray(all.riders));
+    assert.equal((await call('GET', '/admin/earnings', undefined, cust)).status, 403);
+  });
+
+  it('asks for a reason when a booking is cancelled', async () => {
+    const b = (await call('POST', '/bookings', { service: 'sakay', km: 3, pickup, drop, paymentMethod: 'cash' }, cust)).json;
+    assert.equal((await call('POST', `/bookings/${b.id}/cancel`, undefined, cust)).status, 400);
+    assert.equal((await call('POST', `/bookings/${b.id}/cancel`, { reason: '  ' }, cust)).status, 400);
+    assert.equal((await call('POST', `/bookings/${b.id}/cancel`, { reason: 'Waiting too long' }, cust)).status, 201);
+    const row = (await lite.query('SELECT cancel_reason, service_fee FROM bookings WHERE id = $1', [b.id])).rows[0] as any;
+    assert.equal(row.cancel_reason, 'Waiting too long');
+    assert.equal(row.service_fee, 10);
+  });
+
   it('uses the team fares: base, steps, service fee, per-shop fee', async () => {
     assert.equal(fareFor('sakay', 1), 60);
     assert.equal(fareFor('sakay', 2), 60);
@@ -206,7 +229,7 @@ describe('GelloRide API on Postgres', () => {
     assert.deepEqual([a.status, b.status].sort(), [201, 400]);
     if (b.status === 201) {
       // d2 won; hand the trip to the main driver for the rest of the test.
-      await call('POST', `/bookings/${bookingId}/cancel`, undefined, d2.token);
+      await call('POST', `/bookings/${bookingId}/cancel`, { reason: 'Changed my mind' }, d2.token);
       assert.equal((await call('POST', `/bookings/${bookingId}/accept`, undefined, driver)).status, 201);
     }
   });
@@ -248,18 +271,17 @@ describe('GelloRide API on Postgres', () => {
     assert.notEqual(view.last_msg_sender, null);
   });
 
-  it('lets the customer change the trip, but not the pickup after a rider accepted', async () => {
+  it('after a rider accepts, the customer can only change the note', async () => {
     const url = `/bookings/${bookingId}`;
     assert.equal((await call('PATCH', url, { pickup: { ...pickup, label: 'Elsewhere' }, km: 3 }, cust)).status, 400);
     assert.equal((await call('PATCH', url, { note: 'x' }, other)).status, 404);
-    const before = (await call('GET', url, undefined, cust)).json;
     const farther = { label: 'Far place', lat: 10.2, lng: 124.9 };
-    const r = await call('PATCH', url, { drop: farther, km: 9, note: 'Ring the bell' }, cust);
+    const locked = await call('PATCH', url, { drop: farther, km: 9 }, cust);
+    assert.equal(locked.status, 400);
+    assert.match(locked.json.message, /destination/);
+    const r = await call('PATCH', url, { note: 'Ring the bell' }, cust);
     assert.equal(r.status, 200);
-    assert.equal(r.json.drop_label, 'Far place');
     assert.equal(r.json.note, 'Ring the bell');
-    assert.equal(r.json.fare, fareFor('pabili', r.json.km));
-    assert.notEqual(r.json.fare, before.fare);
     assert.equal((await call('PATCH', url, { paymentMethod: 'cash' }, cust)).status, 400);
   });
 
@@ -299,7 +321,7 @@ describe('GelloRide API on Postgres', () => {
     const still = (await call('GET', `/bookings/${bookingId}`, undefined, cust)).json;
     assert.equal(still.trip_km, metered.trip_km);
     assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'completed' }, driver)).status, 201);
-    assert.equal((await call('POST', `/bookings/${bookingId}/cancel`, undefined, cust)).status, 400);
+    assert.equal((await call('POST', `/bookings/${bookingId}/cancel`, { reason: 'Changed my mind' }, cust)).status, 400);
     const left = await lite.query('SELECT count(*)::int AS n FROM messages WHERE booking_id = $1', [bookingId]);
     assert.equal((left.rows[0] as any).n, 0, 'chat is deleted when the trip ends');
     assert.equal((await call('GET', `/bookings/${bookingId}/messages`, undefined, cust)).status, 403);
@@ -312,7 +334,7 @@ describe('GelloRide API on Postgres', () => {
     assert.equal(r.status, 200);
     assert.equal(r.json.pickup_label, 'New spot');
     assert.equal(r.json.payment_method, 'gcash');
-    assert.equal((await call('POST', `/bookings/${b.id}/cancel`, undefined, cust)).status, 201);
+    assert.equal((await call('POST', `/bookings/${b.id}/cancel`, { reason: 'Changed my mind' }, cust)).status, 201);
     assert.equal((await call('PATCH', `/bookings/${b.id}`, { note: 'x' }, cust)).status, 400);
   });
 
@@ -352,7 +374,7 @@ describe('GelloRide API on Postgres', () => {
     assert.equal((await call('GET', `/bookings/${b.id}`, undefined, cust)).json.payment_status, 'review');
     const good = paidEvent(b.id, b.fare * 100, 'cs_test_3');
     await call('POST', '/webhooks/paymongo', good, undefined, { 'paymongo-signature': sign(good) });
-    await call('POST', `/bookings/${b.id}/cancel`, undefined, cust);
+    await call('POST', `/bookings/${b.id}/cancel`, { reason: 'Changed my mind' }, cust);
     const due = (await call('GET', '/admin/bookings?flag=refund', undefined, admin)).json;
     assert.ok(due.some((x: any) => x.id === b.id));
     assert.equal(due.find((x: any) => x.id === b.id).customer_name, 'Cust');
@@ -439,11 +461,11 @@ describe('GelloRide API on Postgres', () => {
 
     // Customer cancel and driver give-up are recorded.
     const b = (await call('POST', '/bookings', { service: 'sakay', km: 3, pickup, drop }, other)).json;
-    assert.equal((await call('POST', `/bookings/${b.id}/cancel`, undefined, other)).status, 201);
+    assert.equal((await call('POST', `/bookings/${b.id}/cancel`, { reason: 'Changed my mind' }, other)).status, 201);
     const row = (await lite.query('SELECT cancelled_by FROM bookings WHERE id = $1', [b.id])).rows[0] as any;
     assert.equal(row.cancelled_by, 'customer');
     const b2 = (await call('POST', '/bookings', { service: 'sakay', km: 3, pickup, drop }, other)).json;
-    assert.equal((await call('POST', `/admin/bookings/${b2.id}/cancel`, undefined, admin)).status, 201);
+    assert.equal((await call('POST', `/admin/bookings/${b2.id}/cancel`, { reason: 'Changed my mind' }, admin)).status, 201);
   });
 
   it('keeps trips safe: SOS, share link, report, no double booking', async () => {
@@ -466,7 +488,7 @@ describe('GelloRide API on Postgres', () => {
     const ov = (await call('GET', '/admin/safety', undefined, admin)).json;
     assert.equal(ov.sos.length, 1);
     assert.equal(ov.reports.length, 1);
-    await call('POST', `/bookings/${id}/cancel`, undefined, other);
+    await call('POST', `/bookings/${id}/cancel`, { reason: 'Changed my mind' }, other);
     assert.equal((await call('POST', `/bookings/${id}/share`, undefined, other)).status, 400, 'ended trips cannot be shared');
     assert.equal((await call('POST', '/diagnostics', { message: 'boom', platform: 'android' })).status, 201);
   });

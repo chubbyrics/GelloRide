@@ -507,7 +507,7 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
               ),
               Text(
                 '${widget.payment.label}: ${paymentHint(widget.payment)}'
-                '\nTolls, parking and ferry fees are paid by you on top of the fare. You may tip the rider.'
+                '\nThe service fee helps maintain the GelloRide app. Tolls, parking and ferry fees are paid by you on top of the fare. You may tip the rider.'
                 '${widget.service == Service.pabili ? '\nCost of items is not included.' : ''}',
                 style: const TextStyle(color: Brand.muted),
               ),

@@ -15,7 +15,7 @@ import {
 } from '@nestjs/common';
 import { text } from './auth';
 import { Db } from './db';
-import { billableKm, fareFor, haversineKm, isService } from './rates';
+import { billableKm, fareFor, haversineKm, isService, serviceFeeFor } from './rates';
 import { sendPhoto } from './photos';
 import { AuthUser, Config, Public, Roles, UUID } from './security';
 
@@ -89,8 +89,8 @@ export class BookingsService {
     try {
       r = await this.db.query(
         `INSERT INTO bookings (customer_id, service, pickup_label, pickup_lat, pickup_lng,
-           drop_label, drop_lat, drop_lng, km, fare, note, payment_method, customer_mobile, idem_key, stores)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+           drop_label, drop_lat, drop_lng, km, fare, note, payment_method, customer_mobile, idem_key, stores, service_fee)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
         [
           user.id,
           b.service,
@@ -107,6 +107,7 @@ export class BookingsService {
           me.phone,
           idem,
           stores,
+          serviceFeeFor(b.service, stores),
         ],
       );
     } catch (e: any) {
@@ -216,8 +217,10 @@ export class BookingsService {
     return this.view(r.rows[0].id);
   }
 
-  async cancel(user: AuthUser, id: string) {
+  async cancel(user: AuthUser, id: string, reasonIn?: unknown) {
     if (!UUID.test(id)) throw new NotFoundException();
+    const reason = text(reasonIn, 200, 'Reason');
+    if (!reason) throw new BadRequestException('Reason is required.');
     if (user.role === 'driver') {
       // A driver who backs out puts the job back for others.
       const r = await this.db.query(
@@ -225,13 +228,13 @@ export class BookingsService {
         [id, user.id],
       );
       if (!r.rows.length) throw new BadRequestException('You cannot cancel this trip now.');
-      await this.db.query('INSERT INTO driver_dropouts (driver_id, booking_id) VALUES ($1,$2)', [user.id, id]);
+      await this.db.query('INSERT INTO driver_dropouts (driver_id, booking_id, reason) VALUES ($1,$2,$3)', [user.id, id, reason]);
       await this.clearChat(id);
       return this.view(r.rows[0].id);
     }
     const r = await this.db.query(
-      "UPDATE bookings SET cancelled_after_accept = (driver_id IS NOT NULL), cancelled_by = 'customer', status = 'cancelled', updated_at = now() WHERE id = $1 AND customer_id = $2 AND status IN ('pending','accepted','arrived') RETURNING id",
-      [id, user.id],
+      "UPDATE bookings SET cancelled_after_accept = (driver_id IS NOT NULL), cancelled_by = 'customer', cancel_reason = $3, status = 'cancelled', updated_at = now() WHERE id = $1 AND customer_id = $2 AND status IN ('pending','accepted','arrived') RETURNING id",
+      [id, user.id, reason],
     );
     if (!r.rows.length) throw new BadRequestException('This booking can no longer be cancelled.');
     await this.clearChat(id);
@@ -240,7 +243,7 @@ export class BookingsService {
 
   /**
    * The customer changes a booking. Before a rider accepts, anything can change.
-   * After that only the destination and the note (the pickup would send the rider elsewhere).
+   * After that only the note can change (a new pickup or destination would send the rider elsewhere).
    */
   async edit(user: AuthUser, id: string, b: any) {
     if (!UUID.test(id)) throw new NotFoundException();
@@ -248,8 +251,8 @@ export class BookingsService {
     if (!cur) throw new NotFoundException('Booking not found.');
     if (!ACTIVE.concat('pending').includes(cur.status)) throw new BadRequestException('This booking can no longer be changed.');
     const pending = cur.status === 'pending';
-    if (!pending && b.pickup !== undefined) {
-      throw new BadRequestException('The pickup cannot change after a rider accepts. Cancel and book again instead.');
+    if (!pending && (b.pickup !== undefined || b.drop !== undefined)) {
+      throw new BadRequestException('The pickup and destination cannot change after a rider accepts. Cancel and book again instead.');
     }
     let method = cur.payment_method;
     if (b.paymentMethod !== undefined && b.paymentMethod !== cur.payment_method) {
@@ -364,7 +367,7 @@ export class BookingsController {
   @Get('bookings/:id') one(@Req() r: any, @Param('id') id: string) { return this.s.get(r.user, id); }
   @Roles('driver') @Post('bookings/:id/accept') accept(@Req() r: any, @Param('id') id: string) { return this.s.accept(r.user, id); }
   @Roles('driver') @Post('bookings/:id/status') step(@Req() r: any, @Param('id') id: string, @Body() b: any) { return this.s.progress(r.user, id, b?.status); }
-  @Roles('customer', 'driver') @Post('bookings/:id/cancel') cancel(@Req() r: any, @Param('id') id: string) { return this.s.cancel(r.user, id); }
+  @Roles('customer', 'driver') @Post('bookings/:id/cancel') cancel(@Req() r: any, @Param('id') id: string, @Body() b: any) { return this.s.cancel(r.user, id, b?.reason); }
   @Roles('customer') @Patch('bookings/:id') edit(@Req() r: any, @Param('id') id: string, @Body() b: any) { return this.s.edit(r.user, id, b ?? {}); }
   @Roles('customer', 'driver') @Get('bookings/:id/photo/:who')
   async photo(@Req() r: any, @Param('id') id: string, @Param('who') who: string, @Res({ passthrough: true }) res: any) {

@@ -252,7 +252,19 @@ class ReceiptScreen extends StatelessWidget {
                     ),
                   _row('Payment', b.payment.label),
                   const Divider(),
-                  _row(done ? 'Total paid' : 'Fare', '₱${b.fare}', bold: true),
+                  if (b.serviceFee > 0) ...[
+                    _row('Fare', '₱${b.fare - b.serviceFee}'),
+                    _row('Service fee', '₱${b.serviceFee}'),
+                  ],
+                  _row(done ? 'Total paid' : 'Total', '₱${b.fare}', bold: true),
+                  if (b.serviceFee > 0)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text(
+                        'The service fee helps maintain and run the GelloRide app.',
+                        style: TextStyle(color: Brand.muted, fontSize: 12),
+                      ),
+                    ),
                 ],
               ),
             ),

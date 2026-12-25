@@ -160,10 +160,15 @@ class Bookings {
     BookingStatus status, {
     required Set<BookingStatus> from,
     String? driverId,
+    String? reason,
   }) async {
     if (isOnline) {
       if (status == BookingStatus.cancelled) {
-        await Api.call('POST', '/bookings/$id/cancel');
+        await Api.call(
+          'POST',
+          '/bookings/$id/cancel',
+          body: {'reason': reason ?? 'Cancelled'},
+        );
       } else if (status == BookingStatus.accepted) {
         await Api.call('POST', '/bookings/$id/accept');
       } else {
@@ -191,9 +196,10 @@ class Bookings {
   static Future<void> complete(String id) =>
       _change(id, BookingStatus.completed, from: {BookingStatus.accepted});
 
-  static Future<void> cancel(String id) => _change(
+  static Future<void> cancel(String id, {String? reason}) => _change(
     id,
     BookingStatus.cancelled,
     from: {BookingStatus.pending, BookingStatus.accepted},
+    reason: reason,
   );
 }

@@ -5,12 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../core/booking.dart';
-import '../core/config.dart';
 import '../core/meter.dart';
 import '../core/theme.dart';
 import '../services/api.dart';
 import '../services/auth.dart';
 import '../services/bookings.dart';
+import '../widgets/cancel_reason.dart';
 import '../services/geo.dart';
 import '../services/notify.dart';
 import '../services/tracking.dart';
@@ -140,7 +140,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
     setState(() => _b = nb);
     if (nb.rawStatus == 'ongoing') {
       Notify.meter(
-        '₱${meterFare(nb)}',
+        '₱${nb.fare}',
         '${nb.tripKm.toStringAsFixed(1)} km · fare ₱${nb.fare}',
       );
     } else if (stateChanged || _isEnded(nb)) {
@@ -318,36 +318,22 @@ class _TrackingScreenState extends State<TrackingScreen> {
   }
 
   Future<void> _cancel() async {
-    final sure = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Cancel this booking?'),
-        content: Text(
-          [
-            if (_state == 'pending')
-              'No rider has taken it yet.'
-            else
-              'Your rider is already on the way.',
-            if (_b.isPaid)
-              'You already paid online. GelloRide will refund you.',
-          ].join(' '),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('Keep it'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Cancel booking'),
-          ),
-        ],
-      ),
+    final reason = await askCancelReason(
+      context,
+      rider: false,
+      title: 'Cancel this booking?',
+      message: [
+        if (_state == 'pending')
+          'No rider has taken it yet.'
+        else
+          'Your rider is already on the way.',
+        if (_b.isPaid) 'You already paid online. GelloRide will refund you.',
+      ].join(' '),
     );
-    if (sure != true) return;
+    if (reason == null) return;
     setState(() => _busy = true);
     try {
-      await Bookings.cancel(_b.id);
+      await Bookings.cancel(_b.id, reason: reason);
       if (isOnline) {
         await _refreshBooking();
       } else if (mounted) {
@@ -765,7 +751,7 @@ class MeterBar extends StatelessWidget {
         children: [
           const Text('FARE METER', style: TextStyle(color: Colors.white70)),
           Text(
-            '₱${meterFare(booking)}',
+            '₱${booking.fare}',
             style: const TextStyle(
               color: Colors.white,
               fontSize: 40,
@@ -873,14 +859,4 @@ class _ArrivalTrack extends StatelessWidget {
       ],
     ),
   );
-}
-
-/// The running meter: counts up with the real distance from the base fare,
-/// but never goes above the fare fixed at booking, so the customer and the
-/// rider always see the same final amount.
-int meterFare(Booking b) {
-  final r = rates[b.service];
-  if (r == null) return b.fare;
-  final running = r.fare(b.tripKm, Duration.zero, b.stores);
-  return running < b.fare ? running : b.fare;
 }

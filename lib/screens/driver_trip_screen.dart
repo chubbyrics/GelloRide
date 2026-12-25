@@ -12,6 +12,7 @@ import '../services/auth.dart';
 import '../services/bookings.dart';
 import '../services/geo.dart';
 import '../services/tracking.dart';
+import '../widgets/cancel_reason.dart';
 import '../widgets/person_photo.dart';
 import '../widgets/ride_map.dart';
 import 'auth_gate.dart';
@@ -189,6 +190,28 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
         final fresh = await Bookings.get(_b.id);
         if (mounted) _onBooking(fresh);
       }
+    } on ApiError catch (e) {
+      if (mounted) toast(context, e.message);
+    } catch (_) {
+      if (mounted) toast(context, 'That did not work. Try again.');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _giveUp() async {
+    final reason = await askCancelReason(
+      context,
+      rider: true,
+      title: 'Give up this job?',
+      message: 'The job goes back to other riders.',
+      confirm: 'Give up job',
+    );
+    if (reason == null) return;
+    setState(() => _busy = true);
+    try {
+      await Bookings.cancel(_b.id, reason: reason);
+      if (mounted) Navigator.maybePop(context);
+      return;
     } on ApiError catch (e) {
       if (mounted) toast(context, e.message);
     } catch (_) {
@@ -551,6 +574,14 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
                           ),
                         ],
                       ),
+                      if (!_ongoing && isOnline)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: _busy ? null : _giveUp,
+                            child: const Text('Give up this job'),
+                          ),
+                        ),
                     ],
                   ),
                 ),

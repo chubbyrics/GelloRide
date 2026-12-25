@@ -1,11 +1,35 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, Injectable, Put, Req } from '@nestjs/common';
 import { Db } from './db';
-import { haversineKm } from './rates';
+import { ADMIN_FEE_PCT, haversineKm, weekStart, weekTotals } from './rates';
 import { AuthUser, Roles } from './security';
 
 @Injectable()
 export class DriverService {
   constructor(@Inject('DB') private readonly db: Db) {}
+
+  /** The rider's own weeks: collected, income, GelloRide's 18%, and what the rider keeps. Newest first. */
+  async earnings(user: AuthUser) {
+    const first = weekStart(7);
+    const rows = (
+      await this.db.query(
+        `SELECT to_char(date_trunc('week', b.updated_at AT TIME ZONE 'Asia/Manila'), 'YYYY-MM-DD') AS week,
+                count(*)::int AS trips, sum(b.fare)::int AS fares, sum(b.service_fee)::int AS fees
+         FROM bookings b
+         WHERE b.driver_id = $1 AND b.status = 'completed'
+           AND (b.updated_at AT TIME ZONE 'Asia/Manila') >= $2::timestamp
+         GROUP BY 1 ORDER BY 1 DESC`,
+        [user.id, first],
+      )
+    ).rows as any[];
+    const byWeek = new Map(rows.map((r) => [r.week, r]));
+    const weeks = [];
+    for (let back = 0; back < 8; back++) {
+      const w = weekStart(back);
+      const r = byWeek.get(w);
+      weeks.push({ week: w, ...weekTotals(r?.trips ?? 0, r?.fares ?? 0, r?.fees ?? 0) });
+    }
+    return { adminFeePct: ADMIN_FEE_PCT, weeks };
+  }
 
   async profile(user: AuthUser) {
     const r = await this.db.query('SELECT status, online, vehicle, plate, lat, lng, location_at FROM drivers WHERE user_id = $1', [user.id]);
@@ -69,6 +93,7 @@ export class DriverService {
 @Roles('driver')
 export class DriverController {
   constructor(private readonly s: DriverService) {}
+  @Get('earnings') earnings(@Req() r: any) { return this.s.earnings(r.user); }
   @Get('me') me(@Req() r: any) { return this.s.profile(r.user); }
   @Put('online') online(@Req() r: any, @Body() b: any) { return this.s.setOnline(r.user, b?.online); }
   @Put('location') location(@Req() r: any, @Body() b: any) { return this.s.setLocation(r.user, b); }
