@@ -9,6 +9,7 @@ import '../core/theme.dart';
 import '../services/api.dart';
 import '../services/auth.dart';
 import '../services/bookings.dart';
+import '../services/fares.dart';
 import '../services/payments.dart';
 import '../services/geo.dart';
 import '../widgets/ride_map.dart';
@@ -36,6 +37,9 @@ class _BookingScreenState extends State<BookingScreen> {
   final List<Place?> _places = [null, null];
   int _active = 0;
   RouteInfo? _route;
+
+  /// The server's price for this trip (null until it answers).
+  int? _serverFare;
   bool _busy = false;
   int _request = 0;
   Payment _payment = Payment.cash;
@@ -91,8 +95,18 @@ class _BookingScreenState extends State<BookingScreen> {
     if (!mounted || request != _request) return;
     setState(() {
       _route = route;
+      _serverFare = null;
       _busy = false;
     });
+    final fare = await Fares.estimate(
+      service: widget.service,
+      km: route.km,
+      from: from,
+      to: to,
+    );
+    if (mounted && request == _request && fare != null) {
+      setState(() => _serverFare = fare);
+    }
   }
 
   Future<void> _useMyLocation(int i) async {
@@ -187,7 +201,7 @@ class _BookingScreenState extends State<BookingScreen> {
           '${route.isRough ? ' (rough guess)' : ''}',
         ),
         trailing: Text(
-          '₱${rates[widget.service]!.fare(route.km)}',
+          '₱${_serverFare ?? rates[widget.service]!.fare(route.km)}',
           style: const TextStyle(
             fontSize: 24,
             fontWeight: FontWeight.w800,
@@ -316,6 +330,20 @@ class _ConfirmSheet extends StatefulWidget {
 class _ConfirmSheetState extends State<_ConfirmSheet> {
   int _stores = 1;
 
+  /// The server's price for this trip and number of shops.
+  int? _serverFare;
+
+  Future<void> _loadFare() async {
+    final fare = await Fares.estimate(
+      service: widget.service,
+      km: widget.km,
+      from: widget.from,
+      to: widget.to,
+      stores: _stores,
+    );
+    if (mounted && fare != null) setState(() => _serverFare = fare);
+  }
+
   final _form = GlobalKey<FormState>();
   final _mobile = TextEditingController();
   final _details = TextEditingController();
@@ -329,6 +357,7 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
   @override
   void initState() {
     super.initState();
+    _loadFare();
     SharedPreferences.getInstance().then((prefs) {
       if (mounted && _mobile.text.isEmpty) {
         _mobile.text = widget.session.phone.isNotEmpty
@@ -431,7 +460,7 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
   @override
   Widget build(BuildContext context) {
     final rate = rates[widget.service]!;
-    final total = rate.fare(widget.km, Duration.zero, _stores);
+    final total = _serverFare ?? rate.fare(widget.km, Duration.zero, _stores);
     final detailsHint = switch (widget.service) {
       Service.sakay => 'Notes for the rider (optional)',
       Service.pabili => 'What should we buy?',
@@ -475,7 +504,13 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
                     const Expanded(child: Text('How many shops?')),
                     IconButton(
                       onPressed: _stores > 1
-                          ? () => setState(() => _stores--)
+                          ? () {
+                              setState(() {
+                                _stores--;
+                                _serverFare = null;
+                              });
+                              _loadFare();
+                            }
                           : null,
                       icon: const Icon(Icons.remove_circle_outline),
                     ),
@@ -485,7 +520,13 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
                     ),
                     IconButton(
                       onPressed: _stores < 10
-                          ? () => setState(() => _stores++)
+                          ? () {
+                              setState(() {
+                                _stores++;
+                                _serverFare = null;
+                              });
+                              _loadFare();
+                            }
                           : null,
                       icon: const Icon(Icons.add_circle_outline),
                     ),
