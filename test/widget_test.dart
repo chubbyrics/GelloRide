@@ -45,10 +45,11 @@ void main() {
 
   test('team rates: Sakay, Pabili and Padala', () {
     expect(rates[Service.sakay]!.fare(2), 60); // 50 + 10 fee
-    expect(rates[Service.sakay]!.fare(4.2), 105); // 50 + 3*15 + 10
+    expect(rates[Service.sakay]!.fare(4.2), 90); // 50 + 3*10 + 10
     expect(rates[Service.padala]!.fare(2), 50); // 40 + 10
     expect(rates[Service.padala]!.fare(4), 90); // 40 + 40 + 10
     expect(rates[Service.pabili]!.fare(2, Duration.zero, 2), 60); // 40 + 2*10
+    expect(rates[Service.pabili]!.fare(4.5), 80); // 40 + 3*10 + 10
   });
 
   test('meter adds real movement', () {

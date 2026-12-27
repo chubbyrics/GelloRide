@@ -3,12 +3,12 @@ export type Service = 'sakay' | 'pabili' | 'padala';
 /**
  * Rates from the GelloRide team. Keep in step with lib/core/config.dart.
  *  - base covers the first `includedKm`; after that every started `stepKm`
- *    adds `perStep` (Sakay: P15 per km. Pabili/Padala: P40 per 2 km).
+ *    adds `perStep` (Sakay and Pabili: P10 per km. Padala: P40 per 2 km).
  *  - serviceFee is added to every trip; Pabili pays it once per shop.
  */
 export const RATES: Record<Service, { base: number; includedKm: number; stepKm: number; perStep: number; serviceFee: number; perStore: boolean }> = {
-  sakay: { base: 50, includedKm: 2, stepKm: 1, perStep: 15, serviceFee: 10, perStore: false },
-  pabili: { base: 40, includedKm: 2, stepKm: 2, perStep: 40, serviceFee: 10, perStore: true },
+  sakay: { base: 50, includedKm: 2, stepKm: 1, perStep: 10, serviceFee: 10, perStore: false },
+  pabili: { base: 40, includedKm: 2, stepKm: 1, perStep: 10, serviceFee: 10, perStore: true },
   padala: { base: 40, includedKm: 2, stepKm: 2, perStep: 40, serviceFee: 10, perStore: false },
 };
 

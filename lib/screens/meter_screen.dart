@@ -231,7 +231,6 @@ class _MeterScreenState extends State<MeterScreen> {
               '${rate.includedKm.toStringAsFixed(0)} km, then '
               '₱${rate.perStep.toStringAsFixed(0)} per '
               '${rate.stepKm.toStringAsFixed(0)} km.'
-              '${rate.serviceFee > 0 ? ' Service fee ₱${rate.serviceFee.toStringAsFixed(0)}.' : ''}',
               textAlign: TextAlign.center,
               style: const TextStyle(color: Brand.muted),
             ),
