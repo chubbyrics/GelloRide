@@ -1,34 +1,37 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, Injectable, Put, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, Injectable, Put, Query, Req } from '@nestjs/common';
 import { Db } from './db';
-import { ADMIN_FEE_PCT, haversineKm, weekStart, weekTotals } from './rates';
+import { ADMIN_FEE_PCT, haversineKm, isPeriod, Period, periodStart, weekTotals } from './rates';
 import { AuthUser, Roles } from './security';
 
 @Injectable()
 export class DriverService {
   constructor(@Inject('DB') private readonly db: Db) {}
 
-  /** The rider's own weeks: collected, income, GelloRide's 18%, and what the rider keeps. Newest first. */
-  async earnings(user: AuthUser) {
-    const first = weekStart(7);
+  /** The rider's own totals per day, week (Mon to Sun) or month: collected, income, GelloRide's 18%, what the rider keeps. Newest first. */
+  async earnings(user: AuthUser, periodIn?: string) {
+    const period: Period = isPeriod(periodIn) ? periodIn : 'week';
+    const count = { day: 14, week: 8, month: 6 }[period];
+    const first = periodStart(period, count - 1);
     const rows = (
       await this.db.query(
-        `SELECT to_char(date_trunc('week', b.updated_at AT TIME ZONE 'Asia/Manila'), 'YYYY-MM-DD') AS week,
+        `SELECT to_char(date_trunc($3::text, b.updated_at AT TIME ZONE 'Asia/Manila'), 'YYYY-MM-DD') AS k,
                 count(*)::int AS trips, sum(b.fare)::int AS fares, sum(b.service_fee)::int AS fees
          FROM bookings b
          WHERE b.driver_id = $1 AND b.status = 'completed'
            AND (b.updated_at AT TIME ZONE 'Asia/Manila') >= $2::timestamp
-         GROUP BY 1 ORDER BY 1 DESC`,
-        [user.id, first],
+         GROUP BY 1`,
+        [user.id, first, period],
       )
     ).rows as any[];
-    const byWeek = new Map(rows.map((r) => [r.week, r]));
-    const weeks = [];
-    for (let back = 0; back < 8; back++) {
-      const w = weekStart(back);
-      const r = byWeek.get(w);
-      weeks.push({ week: w, ...weekTotals(r?.trips ?? 0, r?.fares ?? 0, r?.fees ?? 0) });
+    const byKey = new Map(rows.map((r) => [r.k, r]));
+    const out = [];
+    for (let back = 0; back < count; back++) {
+      const k = periodStart(period, back);
+      const r = byKey.get(k);
+      out.push({ start: k, week: k, ...weekTotals(r?.trips ?? 0, r?.fares ?? 0, r?.fees ?? 0) });
     }
-    return { adminFeePct: ADMIN_FEE_PCT, weeks };
+    // `weeks` is kept so earlier app versions still work.
+    return { adminFeePct: ADMIN_FEE_PCT, period, rows: out, weeks: period === 'week' ? out : [] };
   }
 
   async profile(user: AuthUser) {
@@ -93,7 +96,7 @@ export class DriverService {
 @Roles('driver')
 export class DriverController {
   constructor(private readonly s: DriverService) {}
-  @Get('earnings') earnings(@Req() r: any) { return this.s.earnings(r.user); }
+  @Get('earnings') earnings(@Req() r: any, @Query('period') period?: string) { return this.s.earnings(r.user, period); }
   @Get('me') me(@Req() r: any) { return this.s.profile(r.user); }
   @Put('online') online(@Req() r: any, @Body() b: any) { return this.s.setOnline(r.user, b?.online); }
   @Put('location') location(@Req() r: any, @Body() b: any) { return this.s.setLocation(r.user, b); }

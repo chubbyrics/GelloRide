@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../services/api.dart';
 
-/// The rider's weeks: what was collected, the GelloRide share, and what the rider keeps.
+/// The rider's money. Two dashboards, each by day, week or month:
+///  1. Earnings: what the rider earned.
+///  2. Service fee and GelloRide share: the service fees plus the 18%.
 class EarningsScreen extends StatefulWidget {
   const EarningsScreen({super.key});
 
@@ -12,32 +14,55 @@ class EarningsScreen extends StatefulWidget {
 }
 
 class _EarningsScreenState extends State<EarningsScreen> {
+  String _period = 'day';
   late Future<Map<String, dynamic>> _data = _load();
 
   Future<Map<String, dynamic>> _load() async {
-    final r = await Api.call('GET', '/driver/earnings') as Map;
+    final r = await Api.call('GET', '/driver/earnings?period=$_period') as Map;
     return Map<String, dynamic>.from(r);
   }
 
-  String _label(String ymd) {
-    final s = DateTime.parse(ymd);
-    final e = s.add(const Duration(days: 6));
-    const m = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return '${m[s.month - 1]} ${s.day} – ${m[e.month - 1]} ${e.day}';
+  void _setPeriod(String p) {
+    if (p == _period) return;
+    setState(() {
+      _period = p;
+      _data = _load();
+    });
   }
+
+  static const _months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  String _label(String ymd, int index) {
+    final s = DateTime.parse(ymd);
+    switch (_period) {
+      case 'day':
+        return index == 0 ? 'Today' : '${_months[s.month - 1]} ${s.day}';
+      case 'week':
+        final e = s.add(const Duration(days: 6));
+        final range =
+            '${_months[s.month - 1]} ${s.day} – ${_months[e.month - 1]} ${e.day}';
+        return index == 0 ? 'This week · $range' : range;
+      default:
+        return index == 0
+            ? 'This month · ${_months[s.month - 1]} ${s.year}'
+            : '${_months[s.month - 1]} ${s.year}';
+    }
+  }
+
+  int _n(Map<String, dynamic> m, String k) => (m[k] as num).toInt();
 
   Widget _row(String a, String b, {bool bold = false, Color? color}) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 4),
@@ -64,107 +89,246 @@ class _EarningsScreenState extends State<EarningsScreen> {
     ),
   );
 
-  Widget _week(Map<String, dynamic> w, int pct, {required bool current}) {
-    int n(String k) => (w[k] as num).toInt();
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+  Widget _header(String title, int trips) => Row(
+    children: [
+      Expanded(
+        child: Text(
+          title,
+          style: const TextStyle(
+            fontWeight: FontWeight.w800,
+            fontSize: 15,
+            color: Brand.deep,
+          ),
+        ),
+      ),
+      Text(
+        '$trips trip${trips == 1 ? '' : 's'}',
+        style: const TextStyle(color: Brand.muted),
+      ),
+    ],
+  );
+
+  /// Dashboard 1: what the rider earned.
+  Widget _earningsView(List<Map<String, dynamic>> rows) {
+    final now = rows.first;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          color: Brand.blue,
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  current ? 'This week' : _label(w['week'] as String),
+                  _label(now['start'] as String, 0),
+                  style: const TextStyle(color: Colors.white70),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Total earnings',
+                  style: TextStyle(color: Colors.white, fontSize: 16),
+                ),
+                Text(
+                  '₱${_n(now, 'income')}',
                   style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 16,
-                    color: Brand.deep,
+                    color: Colors.white,
+                    fontSize: 40,
+                    fontWeight: FontWeight.w900,
                   ),
                 ),
-                const Spacer(),
                 Text(
-                  '${n('trips')} trip${n('trips') == 1 ? '' : 's'}',
-                  style: const TextStyle(color: Brand.muted),
+                  '${_n(now, 'trips')} trip${_n(now, 'trips') == 1 ? '' : 's'}',
+                  style: const TextStyle(color: Colors.white70),
                 ),
               ],
             ),
-            if (current)
-              Text(
-                _label(w['week'] as String),
-                style: const TextStyle(color: Brand.muted, fontSize: 12),
-              ),
-            const Divider(),
-            _row('Collected from customers', '₱${n('fares')}'),
-            _row('Less: service fees', '- ₱${n('serviceFees')}'),
-            _row('Your income', '₱${n('income')}', bold: true),
-            _row('Less: GelloRide share ($pct%)', '- ₱${n('adminFee')}'),
-            const Divider(),
-            _row('You keep', '₱${n('keep')}', bold: true, color: Brand.blue),
-            const SizedBox(height: 6),
-            Text(
-              'Pay GelloRide ₱${n('owes')} for the week '
-              '(service fees ₱${n('serviceFees')} + share ₱${n('adminFee')}).',
-              style: const TextStyle(color: Brand.muted, fontSize: 12),
-            ),
-          ],
+          ),
         ),
-      ),
+        const SizedBox(height: 4),
+        for (var i = 0; i < rows.length; i++)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                children: [
+                  _header(
+                    _label(rows[i]['start'] as String, i),
+                    _n(rows[i], 'trips'),
+                  ),
+                  const Divider(),
+                  _row('Fares collected', '₱${_n(rows[i], 'fares')}'),
+                  _row(
+                    'Total earnings',
+                    '₱${_n(rows[i], 'income')}',
+                    bold: true,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        const Padding(
+          padding: EdgeInsets.all(8),
+          child: Text(
+            'Total earnings are the fares you collected without the GelloRide '
+            'service fee. The service fee and the GelloRide share are on the '
+            'next tab.',
+            style: TextStyle(color: Brand.muted, fontSize: 12),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Dashboard 2: service fee and the GelloRide share, with total earnings.
+  Widget _shareView(List<Map<String, dynamic>> rows, int pct) {
+    final now = rows.first;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          color: Brand.deep,
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _label(now['start'] as String, 0),
+                  style: const TextStyle(color: Colors.white70),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'You pay GelloRide',
+                  style: TextStyle(color: Colors.white, fontSize: 16),
+                ),
+                Text(
+                  '₱${_n(now, 'owes')}',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 40,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                Text(
+                  'Service fees ₱${_n(now, 'serviceFees')} + $pct% share ₱${_n(now, 'adminFee')}',
+                  style: const TextStyle(color: Colors.white70),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        for (var i = 0; i < rows.length; i++)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                children: [
+                  _header(
+                    _label(rows[i]['start'] as String, i),
+                    _n(rows[i], 'trips'),
+                  ),
+                  const Divider(),
+                  _row('Fares collected', '₱${_n(rows[i], 'fares')}'),
+                  _row('Service fees', '₱${_n(rows[i], 'serviceFees')}'),
+                  _row(
+                    'Total earnings',
+                    '₱${_n(rows[i], 'income')}',
+                    bold: true,
+                  ),
+                  _row(
+                    'GelloRide share ($pct%)',
+                    '₱${_n(rows[i], 'adminFee')}',
+                  ),
+                  const Divider(),
+                  _row('Pay GelloRide', '₱${_n(rows[i], 'owes')}', bold: true),
+                  _row(
+                    'You keep',
+                    '₱${_n(rows[i], 'keep')}',
+                    bold: true,
+                    color: Brand.blue,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.all(8),
+          child: Text(
+            'The service fee helps maintain the GelloRide app. The $pct% share '
+            'is taken from your total earnings. Pay GelloRide = service fees + '
+            'share.',
+            style: const TextStyle(color: Brand.muted, fontSize: 12),
+          ),
+        ),
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('My earnings')),
-      body: FutureBuilder<Map<String, dynamic>>(
-        future: _data,
-        builder: (context, snap) {
-          if (snap.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text('Could not load your earnings.'),
-                    TextButton(
-                      onPressed: () => setState(() => _data = _load()),
-                      child: const Text('Try again'),
-                    ),
-                  ],
-                ),
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('My earnings'),
+          bottom: const TabBar(
+            tabs: [
+              Tab(text: 'Earnings'),
+              Tab(text: 'Service fee & share'),
+            ],
+          ),
+        ),
+        body: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: SegmentedButton<String>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: 'day', label: Text('Day')),
+                  ButtonSegment(value: 'week', label: Text('Week')),
+                  ButtonSegment(value: 'month', label: Text('Month')),
+                ],
+                selected: {_period},
+                onSelectionChanged: (s) => _setPeriod(s.first),
               ),
-            );
-          }
-          if (!snap.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final pct = (snap.data!['adminFeePct'] as num).toInt();
-          final weeks = (snap.data!['weeks'] as List)
-              .map((e) => Map<String, dynamic>.from(e as Map))
-              .toList();
-          return RefreshIndicator(
-            onRefresh: () async {
-              setState(() => _data = _load());
-              await _data;
-            },
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                const Text(
-                  'Weeks run Monday to Sunday. Your income is the fares '
-                  'collected without the service fee. GelloRide takes a share '
-                  'of that income each week.',
-                  style: TextStyle(color: Brand.muted),
-                ),
-                const SizedBox(height: 8),
-                for (var i = 0; i < weeks.length; i++)
-                  _week(weeks[i], pct, current: i == 0),
-              ],
             ),
-          );
-        },
+            Expanded(
+              child: FutureBuilder<Map<String, dynamic>>(
+                future: _data,
+                builder: (context, snap) {
+                  if (snap.hasError) {
+                    return Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('Could not load your earnings.'),
+                          TextButton(
+                            onPressed: () => setState(() => _data = _load()),
+                            child: const Text('Try again'),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+                  if (!snap.hasData) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  final pct = (snap.data!['adminFeePct'] as num).toInt();
+                  final rows = (snap.data!['rows'] as List)
+                      .map((e) => Map<String, dynamic>.from(e as Map))
+                      .toList();
+                  return TabBarView(
+                    children: [_earningsView(rows), _shareView(rows, pct)],
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

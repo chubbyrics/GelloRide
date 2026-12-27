@@ -485,12 +485,18 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 8),
-              _line('Base fare', rate.base + rate.fee(_stores)),
+              _line('Base fare', rate.base),
               if (rate.steps(widget.km) > 0)
                 _line(
                   'Distance past ${rate.includedKm.toStringAsFixed(0)} km',
                   rate.steps(widget.km) * rate.perStep,
                 ),
+              _line(
+                widget.service == Service.pabili
+                    ? 'Service fee ($_stores shop${_stores == 1 ? '' : 's'})'
+                    : 'Service fee',
+                rate.fee(_stores),
+              ),
               if (widget.service == Service.pabili)
                 Row(
                   children: [
@@ -541,7 +547,7 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
               ),
               Text(
                 '${widget.payment.label}: ${paymentHint(widget.payment)}'
-                '\nTolls, parking and ferry fees are paid by you on top of the fare. You may tip the rider.'
+                '\nThe service fee helps maintain the GelloRide app. Tolls, parking and ferry fees are paid by you on top of the fare. You may tip the rider.'
                 '${widget.service == Service.pabili ? '\nCost of items is not included.' : ''}',
                 style: const TextStyle(color: Brand.muted),
               ),

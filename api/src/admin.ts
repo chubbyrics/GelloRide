@@ -1,5 +1,5 @@
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Inject, Injectable, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
-import { ADMIN_FEE_PCT, weekStart, weekTotals } from './rates';
+import { ADMIN_FEE_PCT, isPeriod, Period, PERIOD_LENGTH, periodStart, weekTotals } from './rates';
 import * as bcrypt from 'bcryptjs';
 import { phoneOf, plateOf, text } from './auth';
 import { Db } from './db';
@@ -271,18 +271,19 @@ export class AdminService {
   }
 
   /** Every rider's completed trips for one week (Monday to Sunday, Philippine time) with GelloRide's cut. */
-  async earnings(back: number) {
-    const b = Math.min(Math.max(Math.floor(back), 0), 52);
-    const start = weekStart(b);
+  async earnings(back: number, periodIn?: string) {
+    const period: Period = isPeriod(periodIn) ? periodIn : 'week';
+    const b = Math.min(Math.max(Math.floor(back), 0), 365);
+    const start = periodStart(period, b);
     const rows = (
       await this.db.query(
         `SELECT b.driver_id AS id, u.full_name, count(*)::int AS trips, sum(b.fare)::int AS fares, sum(b.service_fee)::int AS fees
          FROM bookings b JOIN users u ON u.id = b.driver_id
          WHERE b.status = 'completed'
            AND (b.updated_at AT TIME ZONE 'Asia/Manila') >= $1::timestamp
-           AND (b.updated_at AT TIME ZONE 'Asia/Manila') < $1::timestamp + interval '7 days'
+           AND (b.updated_at AT TIME ZONE 'Asia/Manila') < $1::timestamp + $2::interval
          GROUP BY b.driver_id, u.full_name ORDER BY fares DESC`,
-        [start],
+        [start, PERIOD_LENGTH[period]],
       )
     ).rows as any[];
     const riders = rows.map((r) => ({ id: r.id, name: r.full_name, ...weekTotals(r.trips, r.fares, r.fees) }));
@@ -290,7 +291,7 @@ export class AdminService {
       (t, r) => weekTotalsAdd(t, r),
       { trips: 0, fares: 0, serviceFees: 0, income: 0, adminFee: 0, keep: 0, owes: 0 },
     );
-    return { weekStart: start, adminFeePct: ADMIN_FEE_PCT, riders, total };
+    return { period, weekStart: start, start, adminFeePct: ADMIN_FEE_PCT, riders, total };
   }
 
   async markRefunded(id: string) {
@@ -319,7 +320,7 @@ export class AdminController {
   @Super() @Patch('users/:id') updateUser(@Param('id') id: string, @Body() b: any) { return this.s.updateUser(id, b ?? {}); }
   @Super() @Delete('users/:id') deleteUser(@Param('id') id: string) { return this.s.deleteUser(id); }
   @Post('bookings/:id/cancel') cancelBooking(@Param('id') id: string, @Body() b: any) { return this.s.cancelBooking(id, b?.reason); }
-  @Get('earnings') earnings(@Query('back') back?: string) { return this.s.earnings(Number(back) || 0); }
+  @Get('earnings') earnings(@Query('back') back?: string, @Query('period') period?: string) { return this.s.earnings(Number(back) || 0, period); }
   @Get('bookings') bookings(@Query('flag') flag?: string) { return this.s.bookings(flag); }
   @Post('bookings/:id/refunded') refunded(@Param('id') id: string) { return this.s.markRefunded(id); }
 }

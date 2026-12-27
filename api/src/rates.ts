@@ -3,13 +3,13 @@ export type Service = 'sakay' | 'pabili' | 'padala';
 /**
  * Rates from the GelloRide team. Keep in step with lib/core/config.dart.
  *  - base covers the first `includedKm`; after that every started `stepKm`
- *    adds `perStep` (Sakay and Pabili: P10 per km. Padala: P40 per 2 km).
+ *    adds `perStep` (P10 per km for all three).
  *  - serviceFee is added to every trip; Pabili pays it once per shop.
  */
 export const RATES: Record<Service, { base: number; includedKm: number; stepKm: number; perStep: number; serviceFee: number; perStore: boolean }> = {
   sakay: { base: 50, includedKm: 2, stepKm: 1, perStep: 10, serviceFee: 10, perStore: false },
   pabili: { base: 40, includedKm: 2, stepKm: 1, perStep: 10, serviceFee: 10, perStore: true },
-  padala: { base: 40, includedKm: 2, stepKm: 2, perStep: 40, serviceFee: 10, perStore: false },
+  padala: { base: 40, includedKm: 2, stepKm: 1, perStep: 10, serviceFee: 10, perStore: false },
 };
 
 export const isService = (s: unknown): s is Service =>
@@ -72,4 +72,21 @@ export function weekStart(back = 0, now = Date.now()): string {
   const dow = (d.getUTCDay() + 6) % 7; // Monday = 0
   d.setUTCDate(d.getUTCDate() - dow - back * 7);
   return d.toISOString().slice(0, 10);
+}
+
+export type Period = 'day' | 'week' | 'month';
+export const isPeriod = (p: unknown): p is Period => p === 'day' || p === 'week' || p === 'month';
+/** SQL length of one period. */
+export const PERIOD_LENGTH: Record<Period, string> = { day: '1 day', week: '7 days', month: '1 month' };
+
+/** First day (Philippine time, YYYY-MM-DD) of the day, week (Monday) or month; `back` goes that many periods earlier. */
+export function periodStart(period: Period, back = 0, now = Date.now()): string {
+  const d = new Date(now + 8 * 3600_000);
+  if (period === 'week') return weekStart(back, now);
+  if (period === 'day') {
+    d.setUTCDate(d.getUTCDate() - back);
+    return d.toISOString().slice(0, 10);
+  }
+  const m = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - back, 1));
+  return m.toISOString().slice(0, 10);
 }

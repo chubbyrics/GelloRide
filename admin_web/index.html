@@ -547,13 +547,23 @@ body.staff .superonly{display:none!important}
   }
 
   let earnBack = 0;
+  let earnPeriod = 'week';
   async function renderEarnings() {
-    const r = await api('GET', '/admin/earnings?back=' + earnBack);
-    const start = new Date(r.weekStart + 'T00:00:00');
-    const end = new Date(start.getTime() + 6 * 864e5);
+    const r = await api('GET', '/admin/earnings?period=' + earnPeriod + '&back=' + earnBack);
+    const start = new Date((r.start || r.weekStart) + 'T00:00:00');
     const fmt = (d) => d.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
+    const unit = { day: 'day', week: 'week', month: 'month' }[earnPeriod];
+    let rangeText;
+    if (earnPeriod === 'day') rangeText = fmt(start);
+    else if (earnPeriod === 'week') rangeText = fmt(start) + ' to ' + fmt(new Date(start.getTime() + 6 * 864e5)) + ' (Monday to Sunday)';
+    else rangeText = start.toLocaleDateString('en-PH', { month: 'long', year: 'numeric' });
+    const periodSel = el('select', { onchange: (e) => { earnPeriod = e.target.value; earnBack = 0; refresh(); } },
+      el('option', { value: 'day' }, 'Per day'), el('option', { value: 'week' }, 'Per week'), el('option', { value: 'month' }, 'Per month'));
+    periodSel.value = earnPeriod;
+    const maxBack = earnPeriod === 'day' ? 30 : earnPeriod === 'week' ? 12 : 12;
     const weekSel = el('select', { onchange: (e) => { earnBack = Number(e.target.value); refresh(); } },
-      [0, 1, 2, 3, 4, 5, 6, 7].map((i) => el('option', { value: String(i) }, i === 0 ? 'This week' : i === 1 ? 'Last week' : i + ' weeks ago')));
+      Array.from({ length: maxBack + 1 }, (_, i) => i).map((i) => el('option', { value: String(i) },
+        i === 0 ? 'This ' + unit : i === 1 ? 'Last ' + unit : i + ' ' + unit + 's ago')));
     weekSel.value = String(earnBack);
     const t = r.total;
     const adminCount = Math.max(1, Number(saved('gr_admins')) || 5);
@@ -564,17 +574,17 @@ body.staff .superonly{display:none!important}
     const rows = r.riders.map((x) => el('tr', {}, el('td', {}, x.name), el('td', {}, String(x.trips)), el('td', {}, peso(x.fares)), el('td', {}, peso(x.serviceFees)),
       el('td', {}, peso(x.income)), el('td', {}, el('b', {}, peso(x.adminFee))), el('td', {}, peso(x.keep)), el('td', {}, el('b', {}, peso(x.owes)))));
     $('earnings').replaceChildren(el('div', { class: 'card' },
-      el('div', { class: 'row' }, weekSel, el('span', { class: 'muted' }, fmt(start) + ' to ' + fmt(end) + ' (Monday to Sunday)')),
-      el('div', { class: 'note' }, 'Rider income = fares collected without the service fee. GelloRide takes ' + r.adminFeePct + '% of that income each week. "Rider pays GelloRide" = service fees + the ' + r.adminFeePct + '% share (riders collect cash, so this is what they hand over).'),
+      el('div', { class: 'row' }, periodSel, weekSel, el('span', { class: 'muted' }, rangeText)),
+      el('div', { class: 'note' }, 'Rider income = fares collected without the service fee. GelloRide takes ' + r.adminFeePct + '% of that income each week. "Rider pays GelloRide" = service fees + the ' + r.adminFeePct + '% share (riders collect cash, so this is what they hand over). The real payment is weekly; day and month views are for reading only.'),
       el('div', { class: 'two' },
         el('div', {}, el('div', { class: 'muted' }, 'GelloRide share (' + r.adminFeePct + '%)'), el('div', { class: 'big' }, peso(t.adminFee))),
         el('div', {}, el('div', { class: 'muted' }, 'Service fees'), el('div', { class: 'big' }, peso(t.serviceFees))),
         el('div', {}, el('div', { class: 'muted' }, 'Riders pay GelloRide'), el('div', { class: 'big' }, peso(t.owes)))),
       el('div', { class: 'card', style: 'background:var(--ice);margin-bottom:14px' }, el('h3', {}, 'Split between the admins'),
-        el('p', { class: 'muted', style: 'margin:0 0 8px' }, 'Money GelloRide receives this week = service fees + the ' + r.adminFeePct + '% share. Take off the app running costs (server, SMS, maps), then it is split equally.'),
+        el('p', { class: 'muted', style: 'margin:0 0 8px' }, 'Money GelloRide receives this ' + unit + ' = service fees + the ' + r.adminFeePct + '% share. Take off the app running costs (server, SMS, maps), then it is split equally.'),
         el('div', { class: 'inline' },
           el('label', {}, 'Number of admins ', el('input', { type: 'number', min: '1', value: String(adminCount), style: 'width:80px', onchange: (e) => { keep('gr_admins', String(Math.max(1, Math.floor(Number(e.target.value) || 1)))); renderEarnings(); } })),
-          el('label', {}, 'Running costs for this week (₱) ', el('input', { type: 'number', min: '0', value: String(runCost), style: 'width:110px', onchange: (e) => { keep('gr_cost', String(Math.max(0, Number(e.target.value) || 0))); renderEarnings(); } }))),
+          el('label', {}, 'Running costs for this ' + unit + ' (₱) ', el('input', { type: 'number', min: '0', value: String(runCost), style: 'width:110px', onchange: (e) => { keep('gr_cost', String(Math.max(0, Number(e.target.value) || 0))); renderEarnings(); } }))),
         el('table', {}, el('tbody', {},
           el('tr', {}, el('td', {}, 'Service fees (₱10 per trip, ₱10 per shop for Pabili)'), el('td', {}, peso(t.serviceFees))),
           el('tr', {}, el('td', {}, r.adminFeePct + '% share of rider income'), el('td', {}, peso(t.adminFee))),
@@ -587,7 +597,7 @@ body.staff .superonly{display:none!important}
         el('thead', {}, el('tr', {}, ['Rider', 'Trips', 'Collected', 'Service fees', 'Rider income', r.adminFeePct + '% share', 'Rider keeps', 'Rider pays GelloRide'].map((h) => el('th', {}, h)))),
         el('tbody', {}, rows, el('tr', {}, el('td', {}, el('b', {}, 'Total')), el('td', {}, String(t.trips)), el('td', {}, peso(t.fares)), el('td', {}, peso(t.serviceFees)),
           el('td', {}, peso(t.income)), el('td', {}, el('b', {}, peso(t.adminFee))), el('td', {}, peso(t.keep)), el('td', {}, el('b', {}, peso(t.owes)))))))
-        : el('p', { class: 'muted' }, 'No finished trips this week.')));
+        : el('p', { class: 'muted' }, 'No finished trips in this ' + unit + '.')));
   }
 
   async function renderBookings() {

@@ -6,7 +6,7 @@ import 'api.dart';
 import 'auth.dart';
 
 /// Version sent with error reports. Keep in step with pubspec.yaml.
-const appVersion = '0.12.0';
+const appVersion = '0.13.0';
 
 /// Emergency alert, trip sharing, problem reports, account deletion and
 /// error reports. All of these talk to the server, so they need a connection.

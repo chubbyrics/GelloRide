@@ -7,7 +7,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule, configureApp } from '../src/app.module';
 import { Db } from '../src/db';
 import { migrate, seedAdmin, seedInvites } from '../src/migrate';
-import { fareFor, weekStart, weekTotals } from '../src/rates';
+import { fareFor, periodStart, weekStart, weekTotals } from '../src/rates';
 import { codeAt } from '../src/totp';
 import { sealExisting } from '../src/vault';
 
@@ -153,6 +153,18 @@ describe('GelloRide API on Postgres', () => {
     const mine = (await call('GET', '/driver/earnings', undefined, driver)).json;
     assert.equal(mine.adminFeePct, 18);
     assert.equal(mine.weeks.length, 8);
+    assert.equal(periodStart('day', 1, Date.parse('2026-12-28T00:30:00+08:00')), '2026-12-27');
+    assert.equal(periodStart('month', 0, Date.parse('2026-12-28T10:00:00+08:00')), '2026-12-01');
+    assert.equal(periodStart('month', 2, Date.parse('2026-12-28T10:00:00+08:00')), '2026-10-01');
+    const days = (await call('GET', '/driver/earnings?period=day', undefined, driver)).json;
+    assert.equal(days.rows.length, 14);
+    const months = (await call('GET', '/driver/earnings?period=month', undefined, driver)).json;
+    assert.equal(months.rows.length, 6);
+    const today = days.rows[0];
+    assert.equal(today.keep + today.adminFee, today.income);
+    const adm = (await call('GET', '/admin/earnings?period=month', undefined, admin)).json;
+    assert.equal(adm.period, 'month');
+    assert.match(adm.start, /-01$/);
     const all = (await call('GET', '/admin/earnings', undefined, admin)).json;
     assert.equal(all.adminFeePct, 18);
     assert.ok(Array.isArray(all.riders));
@@ -181,8 +193,8 @@ describe('GelloRide API on Postgres', () => {
     assert.equal(fareFor('sakay', 2), 60);
     assert.equal(fareFor('sakay', 4.2), 90); // 50 + 3 x 10 + 10 fee
     assert.equal(fareFor('padala', 2), 50);
-    assert.equal(fareFor('padala', 4), 90);
-    assert.equal(fareFor('padala', 4.1), 130);
+    assert.equal(fareFor('padala', 4), 70); // 40 + 2 x 10 + 10 fee
+    assert.equal(fareFor('padala', 4.1), 80); // 40 + 3 x 10 + 10 fee
     assert.equal(fareFor('pabili', 2, 1), 50);
     assert.equal(fareFor('pabili', 2, 2), 60);
     assert.equal(fareFor('pabili', 4.5, 1), 40 + 3 * 10 + 10); // P10 per km past 2 km
