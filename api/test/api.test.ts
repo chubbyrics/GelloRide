@@ -7,7 +7,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule, configureApp } from '../src/app.module';
 import { Db } from '../src/db';
 import { migrate, seedAdmin, seedInvites } from '../src/migrate';
-import { fareFor, periodStart, weekStart, weekTotals } from '../src/rates';
+import { fareFor, periodStart, promoDiscount, weekStart, weekTotals } from '../src/rates';
 import { codeAt } from '../src/totp';
 import { sealExisting } from '../src/vault';
 
@@ -147,7 +147,9 @@ describe('GelloRide API on Postgres', () => {
   });
 
   it('computes the weekly rider earnings with the 18% admin fee', async () => {
-    assert.deepEqual(weekTotals(3, 200, 30), { trips: 3, fares: 200, serviceFees: 30, income: 170, adminFee: 31, keep: 139, owes: 61 });
+    assert.deepEqual(weekTotals(3, 200, 30), { trips: 3, fares: 200, serviceFees: 30, income: 170, adminFee: 31, keep: 139, owes: 61, discounts: 0 });
+    // A P10 promo the rider did not collect: income counts the full price, the rider hands over P10 less.
+    assert.deepEqual(weekTotals(1, 50, 10, 10), { trips: 1, fares: 50, serviceFees: 10, income: 50, adminFee: 9, keep: 41, owes: 9, discounts: 10 });
     assert.equal(weekStart(0, Date.parse('2026-12-26T10:00:00+08:00')), '2026-12-21'); // a Saturday
     assert.equal(weekStart(1, Date.parse('2026-12-21T00:30:00+08:00')), '2026-12-14'); // Monday morning
     const mine = (await call('GET', '/driver/earnings', undefined, driver)).json;
@@ -169,6 +171,33 @@ describe('GelloRide API on Postgres', () => {
     assert.equal(all.adminFeePct, 18);
     assert.ok(Array.isArray(all.riders));
     assert.equal((await call('GET', '/admin/earnings', undefined, cust)).status, 403);
+  });
+
+  it('gives new passengers a first-ride promo once, and lets admins mark test rides', async () => {
+    assert.equal(promoDiscount(60), 12);
+    assert.equal(promoDiscount(500), 20, 'capped');
+    const p = (await call('GET', '/promo', undefined, cust)).json;
+    assert.equal(p.pct, 20);
+    assert.equal(typeof p.eligible, 'boolean');
+    assert.equal((await call('GET', '/promo')).status, 401);
+    const rows = (await lite.query("SELECT id, discount FROM bookings WHERE customer_id = (SELECT id FROM users WHERE email = $1) ORDER BY created_at", ['c@x.ph'])).rows as any[];
+    if (rows.length) assert.equal(rows.filter((x) => x.discount > 0).length <= 1, true, 'never more than one promo');
+    const id = (await lite.query("SELECT id, status FROM bookings LIMIT 1")).rows[0] as any;
+    if (id) {
+      await lite.query("UPDATE bookings SET status = 'completed' WHERE id = $1", [id.id]);
+      assert.equal((await call('POST', `/admin/bookings/${id.id}/test`, { isTest: true }, admin)).status, 400, 'reason needed');
+      assert.equal((await call('POST', `/admin/bookings/${id.id}/test`, { isTest: true, reason: 'abc' }, admin)).status, 400);
+      assert.equal((await call('POST', `/admin/bookings/${id.id}/test`, { isTest: true, reason: 'Dummy rider account' }, cust)).status, 403);
+      const ok = await call('POST', `/admin/bookings/${id.id}/test`, { isTest: true, reason: 'Dummy rider account' }, admin);
+      assert.equal(ok.status, 201);
+      const row = (await lite.query('SELECT is_test, test_reason, test_marked_by FROM bookings WHERE id = $1', [id.id])).rows[0] as any;
+      assert.equal(row.is_test, true);
+      assert.equal(row.test_reason, 'Dummy rider account');
+      assert.ok(row.test_marked_by);
+      const e = (await call('GET', '/admin/earnings?period=month', undefined, admin)).json;
+      assert.ok(e.tests.some((t: any) => t.id === id.id));
+      await lite.query('UPDATE bookings SET status = $2, is_test = false WHERE id = $1', [id.id, id.status]);
+    }
   });
 
   it('asks for a reason when a booking is cancelled', async () => {
@@ -206,7 +235,8 @@ describe('GelloRide API on Postgres', () => {
     const r = await call('POST', '/bookings', { service: 'pabili', km: 3, pickup, drop, fare: 1, note: 'Bread', paymentMethod: 'gcash', customerMobile: '09000000000' }, cust);
     assert.equal(r.status, 201);
     assert.notEqual(r.json.fare, 1);
-    assert.equal(r.json.fare, fareFor('pabili', r.json.km));
+    assert.equal(r.json.fare + r.json.discount, fareFor('pabili', r.json.km));
+    assert.equal(r.json.discount, promoDiscount(fareFor('pabili', r.json.km)), 'first ride gets the promo');
     assert.equal(r.json.customer_name, 'Cust');
     assert.equal(r.json.customer_mobile, '09171234567', 'comes from the account, not the request');
     bookingId = r.json.id;

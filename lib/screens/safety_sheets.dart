@@ -253,9 +253,11 @@ class ReceiptScreen extends StatelessWidget {
                   _row('Payment', b.payment.label),
                   const Divider(),
                   if (b.serviceFee > 0) ...[
-                    _row('Fare', '₱${b.fare - b.serviceFee}'),
+                    _row('Fare', '₱${b.fare + b.discount - b.serviceFee}'),
                     _row('Service fee', '₱${b.serviceFee}'),
                   ],
+                  if (b.discount > 0)
+                    _row('New passenger promo', '-₱${b.discount}'),
                   _row(done ? 'Total paid' : 'Total', '₱${b.fare}', bold: true),
                   if (b.serviceFee > 0)
                     const Padding(

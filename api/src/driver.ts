@@ -15,9 +15,9 @@ export class DriverService {
     const rows = (
       await this.db.query(
         `SELECT to_char(date_trunc($3::text, b.updated_at AT TIME ZONE 'Asia/Manila'), 'YYYY-MM-DD') AS k,
-                count(*)::int AS trips, sum(b.fare)::int AS fares, sum(b.service_fee)::int AS fees
+                count(*)::int AS trips, sum(b.fare)::int AS fares, sum(b.service_fee)::int AS fees, sum(b.discount)::int AS disc
          FROM bookings b
-         WHERE b.driver_id = $1 AND b.status = 'completed'
+         WHERE b.driver_id = $1 AND b.status = 'completed' AND NOT b.is_test
            AND (b.updated_at AT TIME ZONE 'Asia/Manila') >= $2::timestamp
          GROUP BY 1`,
         [user.id, first, period],
@@ -28,7 +28,7 @@ export class DriverService {
     for (let back = 0; back < count; back++) {
       const k = periodStart(period, back);
       const r = byKey.get(k);
-      out.push({ start: k, week: k, ...weekTotals(r?.trips ?? 0, r?.fares ?? 0, r?.fees ?? 0) });
+      out.push({ start: k, week: k, ...weekTotals(r?.trips ?? 0, r?.fares ?? 0, r?.fees ?? 0, r?.disc ?? 0) });
     }
     // `weeks` is kept so earlier app versions still work.
     return { adminFeePct: ADMIN_FEE_PCT, period, rows: out, weeks: period === 'week' ? out : [] };

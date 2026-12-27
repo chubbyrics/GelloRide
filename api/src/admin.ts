@@ -1,9 +1,9 @@
-import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Inject, Injectable, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Inject, Injectable, NotFoundException, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ADMIN_FEE_PCT, isPeriod, Period, PERIOD_LENGTH, periodStart, weekTotals } from './rates';
 import * as bcrypt from 'bcryptjs';
 import { phoneOf, plateOf, text } from './auth';
 import { Db } from './db';
-import { Roles, Super, UUID } from './security';
+import { AuthUser, Roles, Super, UUID } from './security';
 import { SafetyService } from './safety';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -277,21 +277,49 @@ export class AdminService {
     const start = periodStart(period, b);
     const rows = (
       await this.db.query(
-        `SELECT b.driver_id AS id, u.full_name, count(*)::int AS trips, sum(b.fare)::int AS fares, sum(b.service_fee)::int AS fees
+        `SELECT b.driver_id AS id, u.full_name, count(*)::int AS trips, sum(b.fare)::int AS fares, sum(b.service_fee)::int AS fees, sum(b.discount)::int AS disc
          FROM bookings b JOIN users u ON u.id = b.driver_id
-         WHERE b.status = 'completed'
+         WHERE b.status = 'completed' AND NOT b.is_test
            AND (b.updated_at AT TIME ZONE 'Asia/Manila') >= $1::timestamp
            AND (b.updated_at AT TIME ZONE 'Asia/Manila') < $1::timestamp + $2::interval
          GROUP BY b.driver_id, u.full_name ORDER BY fares DESC`,
         [start, PERIOD_LENGTH[period]],
       )
     ).rows as any[];
-    const riders = rows.map((r) => ({ id: r.id, name: r.full_name, ...weekTotals(r.trips, r.fares, r.fees) }));
+    const riders = rows.map((r) => ({ id: r.id, name: r.full_name, ...weekTotals(r.trips, r.fares, r.fees, r.disc) }));
     const total = riders.reduce(
       (t, r) => weekTotalsAdd(t, r),
-      { trips: 0, fares: 0, serviceFees: 0, income: 0, adminFee: 0, keep: 0, owes: 0 },
+      { trips: 0, fares: 0, serviceFees: 0, income: 0, adminFee: 0, keep: 0, owes: 0, discounts: 0 },
     );
-    return { period, weekStart: start, start, adminFeePct: ADMIN_FEE_PCT, riders, total };
+    // Rides marked as test are left out of the money above but listed here, with the reason, so they can be checked.
+    const tests = (
+      await this.db.query(
+        `SELECT b.id, b.fare, b.discount, b.test_reason, b.test_marked_at, dr.full_name AS driver_name, a.full_name AS marked_by
+         FROM bookings b LEFT JOIN users dr ON dr.id = b.driver_id LEFT JOIN users a ON a.id = b.test_marked_by
+         WHERE b.status = 'completed' AND b.is_test
+           AND (b.updated_at AT TIME ZONE 'Asia/Manila') >= $1::timestamp
+           AND (b.updated_at AT TIME ZONE 'Asia/Manila') < $1::timestamp + $2::interval
+         ORDER BY b.updated_at DESC`,
+        [start, PERIOD_LENGTH[period]],
+      )
+    ).rows;
+    return { period, weekStart: start, start, adminFeePct: ADMIN_FEE_PCT, riders, total, tests };
+  }
+
+  /** Mark a finished ride as a test (or put it back). A reason is required and is kept with who marked it and when. */
+  async markTest(admin: AuthUser, id: string, isTest: unknown, reason: unknown) {
+    if (!UUID.test(id)) throw new NotFoundException();
+    const on = isTest !== false;
+    const why = typeof reason === 'string' ? reason.trim() : '';
+    if (why.length < 5) throw new BadRequestException('Please write the reason (at least 5 letters).');
+    if (why.length > 300) throw new BadRequestException('The reason is too long.');
+    const r = await this.db.query(
+      `UPDATE bookings SET is_test = $2, test_reason = $3, test_marked_by = $4, test_marked_at = now()
+       WHERE id = $1 AND status = 'completed' RETURNING id, is_test, test_reason`,
+      [id, on, (on ? '' : 'PUT BACK: ') + why, admin.id],
+    );
+    if (!r.rows.length) throw new BadRequestException('Only finished rides can be marked as a test.');
+    return r.rows[0];
   }
 
   async markRefunded(id: string) {
@@ -322,6 +350,7 @@ export class AdminController {
   @Post('bookings/:id/cancel') cancelBooking(@Param('id') id: string, @Body() b: any) { return this.s.cancelBooking(id, b?.reason); }
   @Get('earnings') earnings(@Query('back') back?: string, @Query('period') period?: string) { return this.s.earnings(Number(back) || 0, period); }
   @Get('bookings') bookings(@Query('flag') flag?: string) { return this.s.bookings(flag); }
+  @Post('bookings/:id/test') test(@Req() r: any, @Param('id') id: string, @Body() b: any) { return this.s.markTest(r.user, id, b?.isTest, b?.reason); }
   @Post('bookings/:id/refunded') refunded(@Param('id') id: string) { return this.s.markRefunded(id); }
 }
 
@@ -333,4 +362,5 @@ const weekTotalsAdd = (t: any, r: any) => ({
   adminFee: t.adminFee + r.adminFee,
   keep: t.keep + r.keep,
   owes: t.owes + r.owes,
+  discounts: t.discounts + r.discounts,
 });

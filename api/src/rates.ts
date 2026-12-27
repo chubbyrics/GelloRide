@@ -52,8 +52,17 @@ export function serviceFeeFor(service: Service, stores = 1): number {
 export const ADMIN_FEE_PCT = 18;
 
 /** One rider's week: what was collected, what is the rider's income, what the rider owes GelloRide. */
-export function weekTotals(trips: number, fares: number, serviceFees: number) {
-  const income = fares - serviceFees;
+/** New passengers: this percent off their first ride (up to PROMO_MAX pesos). GelloRide pays for it, not the rider. */
+export const PROMO_PCT = 20;
+export const PROMO_MAX = 20;
+export const promoDiscount = (gross: number) => Math.min(PROMO_MAX, Math.round((gross * PROMO_PCT) / 100));
+
+/**
+ * `fares` is the cash the rider collected (after any promo), `discounts` the promo pesos GelloRide covers.
+ * Rider income counts the full price, so the rider is not hurt by the promo; the rider hands over less.
+ */
+export function weekTotals(trips: number, fares: number, serviceFees: number, discounts = 0) {
+  const income = fares + discounts - serviceFees;
   const adminFee = Math.round((income * ADMIN_FEE_PCT) / 100);
   return {
     trips,
@@ -62,7 +71,8 @@ export function weekTotals(trips: number, fares: number, serviceFees: number) {
     income,
     adminFee,
     keep: income - adminFee,
-    owes: serviceFees + adminFee,
+    owes: serviceFees + adminFee - discounts,
+    discounts,
   };
 }
 

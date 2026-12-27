@@ -10,6 +10,7 @@ import '../services/api.dart';
 import '../services/auth.dart';
 import '../services/bookings.dart';
 import '../services/fares.dart';
+import '../services/promo.dart';
 import '../services/payments.dart';
 import '../services/geo.dart';
 import '../widgets/ride_map.dart';
@@ -51,7 +52,13 @@ class _BookingScreenState extends State<BookingScreen> {
   void initState() {
     super.initState();
     _autoLocate();
+    Promo.load().then((p) {
+      if (mounted) setState(() => _promo = p);
+    });
   }
+
+  /// Set while this passenger can still use the first-ride promo.
+  Promo? _promo;
 
   /// Uses the customer's real GPS as the starting point as soon as the screen opens.
   Future<void> _autoLocate() async {
@@ -200,13 +207,34 @@ class _BookingScreenState extends State<BookingScreen> {
           '${route.km.toStringAsFixed(1)} km'
           '${route.isRough ? ' (rough guess)' : ''}',
         ),
-        trailing: Text(
-          '₱${_serverFare ?? rates[widget.service]!.fare(route.km)}',
-          style: const TextStyle(
-            fontSize: 24,
-            fontWeight: FontWeight.w800,
-            color: Brand.deep,
-          ),
+        trailing: Builder(
+          builder: (_) {
+            final gross = _serverFare ?? rates[widget.service]!.fare(route.km);
+            final off = _promo?.discount(gross) ?? 0;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  '₱${gross - off}',
+                  style: const TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800,
+                    color: Brand.deep,
+                  ),
+                ),
+                if (off > 0)
+                  Text(
+                    '${_promo!.pct}% off your first ride',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Brand.blue,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -333,6 +361,9 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
   /// The server's price for this trip and number of shops.
   int? _serverFare;
 
+  /// Set while this passenger can still use the first-ride promo.
+  Promo? _promo;
+
   Future<void> _loadFare() async {
     final fare = await Fares.estimate(
       service: widget.service,
@@ -358,6 +389,9 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
   void initState() {
     super.initState();
     _loadFare();
+    Promo.load().then((p) {
+      if (mounted) setState(() => _promo = p);
+    });
     SharedPreferences.getInstance().then((prefs) {
       if (mounted && _mobile.text.isEmpty) {
         _mobile.text = widget.session.phone.isNotEmpty
@@ -460,7 +494,9 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
   @override
   Widget build(BuildContext context) {
     final rate = rates[widget.service]!;
-    final total = _serverFare ?? rate.fare(widget.km, Duration.zero, _stores);
+    final gross = _serverFare ?? rate.fare(widget.km, Duration.zero, _stores);
+    final off = _promo?.discount(gross) ?? 0;
+    final total = gross - off;
     final detailsHint = switch (widget.service) {
       Service.sakay => 'Notes for the rider (optional)',
       Service.pabili => 'What should we buy?',
@@ -497,6 +533,29 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
                     : 'Service fee',
                 rate.fee(_stores),
               ),
+              if (off > 0)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'New passenger promo (${_promo!.pct}% off)',
+                        style: const TextStyle(
+                          color: Brand.blue,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        '-₱$off',
+                        style: const TextStyle(
+                          color: Brand.blue,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               if (widget.service == Service.pabili)
                 Row(
                   children: [

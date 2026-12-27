@@ -15,7 +15,7 @@ import {
 } from '@nestjs/common';
 import { text } from './auth';
 import { Db } from './db';
-import { billableKm, fareFor, haversineKm, isService, serviceFeeFor } from './rates';
+import { PROMO_MAX, PROMO_PCT, billableKm, fareFor, haversineKm, isService, promoDiscount, serviceFeeFor } from './rates';
 import { sendPhoto } from './photos';
 import { AuthUser, Config, Public, Roles, UUID } from './security';
 
@@ -61,8 +61,21 @@ export class BookingsService {
     return { km: Math.round(km * 100) / 100, fare: fareFor(b.service, km, stores), stores };
   }
 
+  /** True while a passenger has never had a ride (open or finished): the first-ride promo is still theirs. */
+  async promoEligible(userId: string) {
+    const r = await this.db.query("SELECT count(*)::int AS n FROM bookings WHERE customer_id = $1 AND status <> 'cancelled'", [userId]);
+    return r.rows[0].n === 0;
+  }
+
+  async promo(user: AuthUser) {
+    return { eligible: await this.promoEligible(user.id), pct: PROMO_PCT, max: PROMO_MAX };
+  }
+
   async create(user: AuthUser, b: any) {
-    const { km, fare, stores } = this.estimate(b);
+    const est = this.estimate(b);
+    const { km, stores } = est;
+    const discount = (await this.promoEligible(user.id)) ? promoDiscount(est.fare) : 0;
+    const fare = est.fare - discount;
     const from = point(b.pickup, 'Pickup');
     const to = point(b.drop, 'Destination');
     const method = b.paymentMethod ?? 'cash';
@@ -89,8 +102,8 @@ export class BookingsService {
     try {
       r = await this.db.query(
         `INSERT INTO bookings (customer_id, service, pickup_label, pickup_lat, pickup_lng,
-           drop_label, drop_lat, drop_lng, km, fare, note, payment_method, customer_mobile, idem_key, stores, service_fee)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
+           drop_label, drop_lat, drop_lng, km, fare, note, payment_method, customer_mobile, idem_key, stores, service_fee, discount)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
         [
           user.id,
           b.service,
@@ -108,6 +121,7 @@ export class BookingsService {
           idem,
           stores,
           serviceFeeFor(b.service, stores),
+          discount,
         ],
       );
     } catch (e: any) {
@@ -264,10 +278,13 @@ export class BookingsService {
     const to = b.drop ? point(b.drop, 'Destination') : { lat: cur.drop_lat, lng: cur.drop_lng };
     let km = cur.km;
     let fare = cur.fare;
+    let discount: number = cur.discount ?? 0;
     if (b.pickup || b.drop) {
       km = billableKm(num(b.km, 'Distance', 0, 500), haversineKm(from.lat, from.lng, to.lat, to.lng));
       km = Math.round(km * 100) / 100;
-      fare = fareFor(cur.service, km, cur.stores ?? 1);
+      const gross = fareFor(cur.service, km, cur.stores ?? 1);
+      discount = cur.discount > 0 ? promoDiscount(gross) : 0;
+      fare = gross - discount;
     }
     if (cur.payment_status !== 'unpaid' && fare !== cur.fare) {
       throw new BadRequestException('This booking is already paid, so the price cannot change. Keep the same distance or cancel it.');
@@ -276,7 +293,7 @@ export class BookingsService {
     const r = await this.db.query(
       `UPDATE bookings SET pickup_label = $1, pickup_lat = $2, pickup_lng = $3,
          drop_label = $4, drop_lat = $5, drop_lng = $6, km = $7, fare = $8, note = $9,
-         payment_method = $10, updated_at = now()
+         payment_method = $10, discount = $14, updated_at = now()
        WHERE id = $11 AND customer_id = $12 AND status = $13 RETURNING id`,
       [
         b.pickup ? text(b.pickup.label, 200, 'Pickup name') : cur.pickup_label,
@@ -292,6 +309,7 @@ export class BookingsService {
         id,
         user.id,
         cur.status,
+        discount,
       ],
     );
     if (!r.rows.length) throw new BadRequestException('The trip just moved on. Please check it and try again.');
@@ -361,6 +379,7 @@ export class BookingsController {
   constructor(private readonly s: BookingsService) {}
 
   @Public() @Post('fare/estimate') estimate(@Body() b: any) { return this.s.estimate(b ?? {}); }
+  @Roles('customer') @Get('promo') promo(@Req() r: any) { return this.s.promo(r.user); }
   @Roles('customer') @Post('bookings') create(@Req() r: any, @Body() b: any) { return this.s.create(r.user, b ?? {}); }
   @Get('bookings') list(@Req() r: any) { return this.s.list(r.user); }
   @Roles('driver') @Get('bookings/open') open(@Req() r: any) { return this.s.pending(r.user); }

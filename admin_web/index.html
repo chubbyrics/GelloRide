@@ -597,7 +597,14 @@ body.staff .superonly{display:none!important}
         el('thead', {}, el('tr', {}, ['Rider', 'Trips', 'Collected', 'Service fees', 'Rider income', r.adminFeePct + '% share', 'Rider keeps', 'Rider pays GelloRide'].map((h) => el('th', {}, h)))),
         el('tbody', {}, rows, el('tr', {}, el('td', {}, el('b', {}, 'Total')), el('td', {}, String(t.trips)), el('td', {}, peso(t.fares)), el('td', {}, peso(t.serviceFees)),
           el('td', {}, peso(t.income)), el('td', {}, el('b', {}, peso(t.adminFee))), el('td', {}, peso(t.keep)), el('td', {}, el('b', {}, peso(t.owes)))))))
-        : el('p', { class: 'muted' }, 'No finished trips in this ' + unit + '.')));
+        : el('p', { class: 'muted' }, 'No finished trips in this ' + unit + '.'),
+      t.discounts ? el('p', { class: 'muted' }, 'New passenger promos paid by GelloRide: ' + peso(t.discounts) + ' (the rider hands over this much less).') : '',
+      r.tests && r.tests.length ? el('div', { class: 'card', style: 'background:#fff7e6;margin-top:14px' }, el('h3', {}, 'Rides marked as TEST (not counted above)'),
+        el('p', { class: 'muted', style: 'margin:0 0 8px' }, 'Check these from time to time. Each one has a reason and the admin who marked it.'),
+        el('div', { class: 'scroll' }, el('table', {},
+          el('thead', {}, el('tr', {}, ['Trip ID', 'Rider', 'Fare', 'Reason', 'Marked by', 'When'].map((h) => el('th', {}, h)))),
+          el('tbody', {}, r.tests.map((x) => el('tr', {}, el('td', { style: 'font-family:monospace' }, String(x.id).slice(0, 8).toUpperCase()), el('td', {}, x.driver_name || '—'), el('td', {}, peso(x.fare)),
+            el('td', {}, x.test_reason || '—'), el('td', {}, x.marked_by || '—'), el('td', {}, x.test_marked_at ? new Date(x.test_marked_at).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }) : '—'))))))) : ''));
   }
 
   async function renderBookings() {
@@ -619,6 +626,16 @@ body.staff .superonly{display:none!important}
       try { await api('POST', '/admin/bookings/' + encodeURIComponent(id) + '/cancel', { reason }); } catch (err) { showMsg(err.message); }
       refresh();
     };
+    const markTest = async (b, m) => {
+      const on = !b.is_test;
+      const reason = prompt(on
+        ? 'Mark this ride as a TEST ride? Its money will be left out of the earnings.\nWrite the reason (it is saved with your name so it can be checked later):'
+        : 'Put this ride back as a REAL ride? Its money will count in the earnings again.\nWrite the reason:');
+      if (reason == null) return;
+      if (reason.trim().length < 5) { showMsg('Please write a reason (at least 5 letters).'); return; }
+      try { await api('POST', '/admin/bookings/' + encodeURIComponent(b.id) + '/test', { isTest: on, reason }); m.remove(); } catch (err) { showMsg(err.message); }
+      refresh();
+    };
     const tripId = (b) => String(b.id).slice(0, 8).toUpperCase();
     const showTrip = (b) => {
       const when = (x) => x ? new Date(x).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
@@ -627,12 +644,14 @@ body.staff .superonly{display:none!important}
         ['Customer', b.customer_name || '—'], ['Customer mobile', b.customer_mobile || '—'], ['Driver', b.driver_name || '—'],
         ['Pickup', b.pickup_label], ['Drop-off', b.drop_label], ['Distance', b.km != null ? Number(b.km).toFixed(1) + ' km' : '—'],
         ['Shops (Pabili)', b.service === 'pabili' ? String(b.stores || 1) : '—'],
-        ['Fare (without service fee)', peso(b.fare - (b.service_fee || 0))], ['Service fee', peso(b.service_fee || 0)], ['Total', peso(b.fare)], ['Payment', b.payment_method + ' · ' + b.payment_status], ['Note', b.note || '—'], ['Cancel reason', b.status === 'cancelled' ? ((b.cancelled_by || '') + ': ' + (b.cancel_reason || '—')) : '—'],
+        ['Fare (without service fee)', peso(b.fare + (b.discount || 0) - (b.service_fee || 0))], ['Service fee', peso(b.service_fee || 0)], ['New passenger promo', b.discount ? '- ' + peso(b.discount) : '—'], ['Total paid by customer', peso(b.fare)], ['Test ride', b.is_test ? 'YES: ' + (b.test_reason || '') : 'No'], ['Payment', b.payment_method + ' · ' + b.payment_status], ['Note', b.note || '—'], ['Cancel reason', b.status === 'cancelled' ? ((b.cancelled_by || '') + ': ' + (b.cancel_reason || '—')) : '—'],
       ];
       const m = el('div', { class: 'modal', onclick: (e) => { if (e.target === m) m.remove(); } },
         el('div', { class: 'formcard' }, el('h2', {}, 'Trip ' + tripId(b)),
           el('table', {}, el('tbody', {}, rowsInfo.map(([k, v]) => el('tr', {}, el('td', { style: 'color:#667;white-space:nowrap' }, k), el('td', {}, String(v)))))),
-          el('div', { class: 'actions', style: 'margin-top:14px' }, el('button', { class: 'btn ghost', onclick: () => m.remove() }, 'Close'))));
+          el('div', { class: 'actions', style: 'margin-top:14px' },
+            b.status === 'completed' ? el('button', { class: 'btn ghost' + (b.is_test ? '' : ' danger'), onclick: () => markTest(b, m) }, b.is_test ? 'Put back as real ride' : 'Mark as test ride') : '',
+            el('button', { class: 'btn ghost', onclick: () => m.remove() }, 'Close'))));
       document.body.append(m);
     };
     const rows = list.map((b) => el('tr', {},
@@ -641,7 +660,7 @@ body.staff .superonly{display:none!important}
       el('td', {}, b.service),
       el('td', {}, peso(b.fare)),
       el('td', {}, b.payment_method + ' · ', el('span', { class: 'pill ' + (b.payment_status === 'paid' ? 'ok' : b.payment_status === 'review' ? 'bad' : '') }, b.payment_status)),
-      el('td', {}, el('span', { class: 'pill' }, b.status)),
+      el('td', {}, el('span', { class: 'pill' }, b.status), b.is_test ? el('span', { class: 'pill bad', title: b.test_reason || '' }, 'TEST') : ''),
       el('td', {}, b.driver_name || '—'),
       el('td', {}, b.status === 'cancelled' && (b.payment_status === 'paid' || b.payment_status === 'review')
         ? el('button', { class: 'btn ghost', onclick: (e) => refund(b.id, e.target) }, 'Mark refunded')

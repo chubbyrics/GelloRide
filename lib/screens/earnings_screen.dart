@@ -171,8 +171,8 @@ class _EarningsScreenState extends State<EarningsScreen> {
         const Padding(
           padding: EdgeInsets.all(8),
           child: Text(
-            'Total earnings are the fares you collected without the GelloRide '
-            'service fee. The service fee and the GelloRide share are on the '
+            'Total earnings are the fares you collected (plus any promo that '
+            'GelloRide covers) without the GelloRide service fee. The service fee and the GelloRide share are on the '
             'next tab.',
             style: TextStyle(color: Brand.muted, fontSize: 12),
           ),
@@ -232,6 +232,11 @@ class _EarningsScreenState extends State<EarningsScreen> {
                   ),
                   const Divider(),
                   _row('Fares collected', '₱${_n(rows[i], 'fares')}'),
+                  if (_n(rows[i], 'discounts') > 0)
+                    _row(
+                      'Promo paid by GelloRide',
+                      '+₱${_n(rows[i], 'discounts')}',
+                    ),
                   _row('Service fees', '₱${_n(rows[i], 'serviceFees')}'),
                   _row(
                     'Total earnings',
@@ -243,6 +248,11 @@ class _EarningsScreenState extends State<EarningsScreen> {
                     '₱${_n(rows[i], 'adminFee')}',
                   ),
                   const Divider(),
+                  if (_n(rows[i], 'discounts') > 0)
+                    _row(
+                      'Less promo you did not collect',
+                      '-₱${_n(rows[i], 'discounts')}',
+                    ),
                   _row('Pay GelloRide', '₱${_n(rows[i], 'owes')}', bold: true),
                   _row(
                     'You keep',
