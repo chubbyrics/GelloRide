@@ -12,7 +12,7 @@ import { codeAt } from '../src/totp';
 import { sealExisting } from '../src/vault';
 
 const WH = 'whsec_test';
-const config: any = { jwtSecret: 'x'.repeat(40), paymongoWebhookSecret: WH, publicUrl: 'http://x' };
+const config: any = { jwtSecret: 'x'.repeat(40), paymongoWebhookSecret: WH, publicUrl: 'http://x', minAppVersion: '0.12.0' };
 let app: any;
 let base = '';
 let lite: PGlite;
@@ -167,6 +167,13 @@ describe('GelloRide API on Postgres', () => {
     const row = (await lite.query('SELECT cancel_reason, service_fee FROM bookings WHERE id = $1', [b.id])).rows[0] as any;
     assert.equal(row.cancel_reason, 'Waiting too long');
     assert.equal(row.service_fee, 10);
+  });
+
+  it('tells the app the oldest version that may run', async () => {
+    const r = await call('GET', '/public/app-config');
+    assert.equal(r.status, 200);
+    assert.equal(r.json.minVersion, '0.12.0');
+    assert.match(r.json.updateUrl, /^https:\/\//);
   });
 
   it('uses the team fares: base, steps, service fee, per-shop fee', async () => {

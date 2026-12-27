@@ -244,7 +244,15 @@ export class SafetyService {
 
 @Controller()
 export class SafetyController {
-  constructor(private readonly s: SafetyService) {}
+  constructor(private readonly s: SafetyService, @Inject('CONFIG') private readonly config: Config) {}
+
+  /** The app asks this when it opens: if its version is older than minVersion it must update. */
+  @Public() @Get('public/app-config') appConfig() {
+    return {
+      minVersion: /^\d+\.\d+\.\d+$/.test(this.config.minAppVersion ?? '') ? this.config.minAppVersion : '0.0.0',
+      updateUrl: this.config.updateUrl || 'https://play.google.com/store/apps/details?id=ph.gelloride.gelloride',
+    };
+  }
   @Roles('customer', 'driver') @Delete('me') deleteMe(@Req() r: any, @Body() b: any) { return this.s.deleteMe(r.user, b ?? {}); }
   @Roles('customer', 'driver') @Post('sos') sos(@Req() r: any, @Body() b: any) { return this.s.sos(r.user, b ?? {}); }
   @Roles('customer', 'driver') @Post('bookings/:id/share') share(@Req() r: any, @Param('id') id: string) { return this.s.share(r.user, id); }

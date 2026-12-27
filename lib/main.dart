@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'core/theme.dart';
 import 'screens/auth_gate.dart';
+import 'screens/update_gate.dart';
 import 'services/safety.dart';
 
 void main() {
@@ -29,6 +30,8 @@ class GelloRideApp extends StatelessWidget {
     title: 'GelloRide',
     debugShowCheckedModeBanner: false,
     theme: brandTheme(),
-    home: const AuthGate(minSplash: Duration(milliseconds: 2200)),
+    home: const UpdateGate(
+      child: AuthGate(minSplash: Duration(milliseconds: 2200)),
+    ),
   );
 }

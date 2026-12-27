@@ -22,6 +22,9 @@ export interface Config {
   publicUrl: string;
   /** Launch setting: only cash bookings are accepted. */
   cashOnly?: boolean;
+  /** Oldest app version allowed to run. Older apps are told to update. */
+  minAppVersion?: string;
+  updateUrl?: string;
   /** Secret for encrypting photos and 2-step secrets (DATA_KEY). */
   dataKey?: string;
 }
