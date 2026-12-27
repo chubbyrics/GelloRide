@@ -252,7 +252,7 @@ body.staff .superonly{display:none!important}
   }
 
   async function renderDash() {
-    const [s, v] = await Promise.all([api('GET', '/admin/stats'), api('GET', '/admin/sales?days=' + salesDays)]);
+    const [s, v, st] = await Promise.all([api('GET', '/admin/stats'), api('GET', '/admin/sales?days=' + salesDays), api('GET', '/admin/storage').catch(() => null)]);
     const stat = (label, value, warn) => el('div', { class: 'card stat' + (warn && value > 0 ? ' warn' : '') }, el('b', {}, String(value)), el('span', {}, label));
     const max = Math.max(1, ...v.series.map((d) => d.sales));
     const bars = el('div', { class: 'bars' }, v.series.map((d) =>
@@ -262,7 +262,13 @@ body.staff .superonly{display:none!important}
     range.value = String(salesDays);
     const f = v.funnel, pct = f.booked ? Math.round(f.completed / f.booked * 100) : 0;
     const sumRange = v.series.reduce((a, d) => a + d.sales, 0);
+    const storageCard = st && st.pct != null ? el('div', { class: 'card', style: 'margin-bottom:16px' + (st.level === 'urgent' ? ';background:#fde8e8' : st.level === 'plan' ? ';background:#fff7e6' : '') },
+      el('h3', {}, 'Database space'),
+      el('div', { style: 'background:#e5e9f0;border-radius:8px;height:14px;overflow:hidden;margin:6px 0' }, el('div', { style: 'height:100%;width:' + Math.min(100, st.pct) + '%;background:' + (st.level === 'urgent' ? '#c62828' : st.level === 'plan' ? '#f59e0b' : '#2e7d32') })),
+      el('div', { class: 'muted' }, st.usedMb + ' MB of ' + st.limitMb + ' MB used (' + st.pct + '%)'),
+      el('div', { style: 'margin-top:6px;font-weight:700' }, st.level === 'urgent' ? 'Almost full. Upgrade Supabase now (Pro plan) before the app stops saving.' : st.level === 'plan' ? 'Getting full. Plan to upgrade Supabase soon and make a backup.' : 'Plenty of space.')) : '';
     $('dash').replaceChildren(
+      storageCard,
       el('div', { class: 'grid' },
         stat('Sales today', peso(v.totals.today)), stat('Last 7 days', peso(v.totals.week)),
         stat('Last 30 days', peso(v.totals.month)), stat('All time', peso(v.totals.all_time)),

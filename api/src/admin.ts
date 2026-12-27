@@ -13,6 +13,21 @@ const TZ = 'Asia/Manila';
 export class AdminService {
   constructor(@Inject('DB') private readonly db: Db, private readonly safety: SafetyService) {}
 
+  /** How full the database is, so the admins know when to upgrade the plan. DB_LIMIT_MB is 500 on Supabase Free, 8192 on Pro. */
+  async storage() {
+    const limitMb = Math.max(1, Number(process.env.DB_LIMIT_MB) || 500);
+    let usedMb: number | null = null;
+    try {
+      const r = await this.db.query('SELECT pg_database_size(current_database())::float8 AS b');
+      usedMb = Math.round(((r.rows[0] as any).b / 1048576) * 10) / 10;
+    } catch {
+      usedMb = null; // not available on every database
+    }
+    const pct = usedMb == null ? null : Math.round((usedMb / limitMb) * 100);
+    const level = pct == null ? 'unknown' : pct >= 90 ? 'urgent' : pct >= 70 ? 'plan' : 'ok';
+    return { usedMb, limitMb, pct, level };
+  }
+
   async stats() {
     const q = async (sql: string) => (await this.db.query(sql)).rows;
     const [counts] = await q(
@@ -337,6 +352,7 @@ export class AdminService {
 @Roles('admin')
 export class AdminController {
   constructor(private readonly s: AdminService) {}
+  @Get('storage') storage() { return this.s.storage(); }
   @Get('stats') stats() { return this.s.stats(); }
   @Get('drivers') drivers(@Query('status') status?: string) { return this.s.drivers(status); }
   @Post('drivers/:id/approve') approve(@Param('id') id: string) { return this.s.setDriver(id, 'approved'); }
