@@ -15,7 +15,7 @@ import {
 } from '@nestjs/common';
 import { text } from './auth';
 import { Db } from './db';
-import { PROMO_MAX, PROMO_PCT, billableKm, fareFor, haversineKm, isService, promoDiscount, serviceFeeFor } from './rates';
+import { PROMO_ENABLED, PROMO_MAX, PROMO_PCT, billableKm, fareFor, haversineKm, isService, promoDiscount, serviceFeeFor } from './rates';
 import { sendPhoto } from './photos';
 import { AuthUser, Config, Public, Roles, UUID } from './security';
 
@@ -63,6 +63,7 @@ export class BookingsService {
 
   /** True while a passenger has never had a ride (open or finished): the first-ride promo is still theirs. */
   async promoEligible(userId: string) {
+    if (!PROMO_ENABLED) return false;
     const r = await this.db.query("SELECT count(*)::int AS n FROM bookings WHERE customer_id = $1 AND status <> 'cancelled'", [userId]);
     return r.rows[0].n === 0;
   }

@@ -53,6 +53,8 @@ export const ADMIN_FEE_PCT = 18;
 
 /** One rider's week: what was collected, what is the rider's income, what the rider owes GelloRide. */
 /** New passengers: this percent off their first ride (up to PROMO_MAX pesos). GelloRide pays for it, not the rider. */
+/** Switched off until the admins agree on it. Set to true to turn the promo back on. */
+export const PROMO_ENABLED = false;
 export const PROMO_PCT = 20;
 export const PROMO_MAX = 20;
 export const promoDiscount = (gross: number) => Math.min(PROMO_MAX, Math.round((gross * PROMO_PCT) / 100));

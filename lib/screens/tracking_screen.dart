@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../core/booking.dart';
+import '../core/config.dart';
 import '../core/meter.dart';
 import '../core/theme.dart';
 import '../services/api.dart';
@@ -765,6 +766,15 @@ class MeterBar extends StatelessWidget {
               cell('Time', time),
               cell('Fare', '₱${booking.fare}'),
             ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            '₱${rates[booking.service]!.base.toStringAsFixed(0)} base fare '
+            '(first ${rates[booking.service]!.includedKm.toStringAsFixed(0)} km), '
+            'then ₱${rates[booking.service]!.perStep.toStringAsFixed(0)} per succeeding km '
+            '+ ₱${booking.serviceFee} service fee',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white70, fontSize: 12),
           ),
         ],
       ),

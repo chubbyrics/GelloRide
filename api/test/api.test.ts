@@ -178,7 +178,7 @@ describe('GelloRide API on Postgres', () => {
     assert.equal(promoDiscount(500), 20, 'capped');
     const p = (await call('GET', '/promo', undefined, cust)).json;
     assert.equal(p.pct, 20);
-    assert.equal(typeof p.eligible, 'boolean');
+    assert.equal(p.eligible, false, 'promo is switched off for now');
     assert.equal((await call('GET', '/promo')).status, 401);
     const rows = (await lite.query("SELECT id, discount FROM bookings WHERE customer_id = (SELECT id FROM users WHERE email = $1) ORDER BY created_at", ['c@x.ph'])).rows as any[];
     if (rows.length) assert.equal(rows.filter((x) => x.discount > 0).length <= 1, true, 'never more than one promo');
@@ -236,7 +236,7 @@ describe('GelloRide API on Postgres', () => {
     assert.equal(r.status, 201);
     assert.notEqual(r.json.fare, 1);
     assert.equal(r.json.fare + r.json.discount, fareFor('pabili', r.json.km));
-    assert.equal(r.json.discount, promoDiscount(fareFor('pabili', r.json.km)), 'first ride gets the promo');
+    assert.equal(r.json.discount, 0, 'promo is switched off for now');
     assert.equal(r.json.customer_name, 'Cust');
     assert.equal(r.json.customer_mobile, '09171234567', 'comes from the account, not the request');
     bookingId = r.json.id;
