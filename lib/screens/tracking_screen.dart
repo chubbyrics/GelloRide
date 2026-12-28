@@ -148,18 +148,6 @@ class _TrackingScreenState extends State<TrackingScreen> {
       Notify.clearMeter();
     }
     if (justAccepted) {
-      Notify.riderFound(
-        [
-          nb.driverName,
-          if (nb.driverRating != null)
-            '★ ${nb.driverRating!.toStringAsFixed(1)}',
-          [
-            nb.driverColor,
-            nb.driverVehicle,
-          ].where((e) => e.isNotEmpty).join(' '),
-          nb.driverPlate,
-        ].where((e) => e.isNotEmpty).join(' · '),
-      );
       WidgetsBinding.instance.addPostFrameCallback((_) => _riderFound());
     }
     if (stateChanged) {

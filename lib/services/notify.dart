@@ -1,7 +1,7 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 /// Phone notifications while the app is open or in the background:
-/// "Rider found" and a live fare meter that stays on the lock screen.
+/// booking and chat alerts, and a live fare meter that stays on the lock screen.
 /// Everything is wrapped so a missing permission never breaks a trip.
 ///
 /// A real Dynamic Island / Live Activity on iPhone needs a native add-on and
@@ -9,7 +9,6 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 class Notify {
   static final _plugin = FlutterLocalNotificationsPlugin();
   static bool _ready = false;
-  static const _foundId = 1;
   static const _meterId = 2;
 
   static Future<void> _init() async {
@@ -28,18 +27,30 @@ class Notify {
     _ready = true;
   }
 
-  static Future<void> riderFound(String body) async {
+  /// Asks for notification permission early, so the first alert can sound.
+  static Future<void> prepare() async {
+    try {
+      await _init();
+    } catch (_) {}
+  }
+
+  static int _alertId = 10;
+
+  /// A loud pop-up with sound and vibration: new job, rider found, new chat.
+  static Future<void> alert(String title, String body) async {
     try {
       await _init();
       await _plugin.show(
-        _foundId,
-        'Rider found!',
+        _alertId = _alertId >= 40 ? 10 : _alertId + 1,
+        title,
         body,
         const NotificationDetails(
           android: AndroidNotificationDetails(
-            'rider',
-            'Rider updates',
-            importance: Importance.high,
+            'alerts',
+            'Booking and chat alerts',
+            importance: Importance.max,
+            playSound: true,
+            enableVibration: true,
             priority: Priority.high,
           ),
           iOS: DarwinNotificationDetails(),

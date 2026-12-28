@@ -181,6 +181,46 @@ Future<List<Place>> searchPlaces(String query, {LatLng? near}) async {
   ];
 }
 
+/// Suggestions while typing (Photon, built on OpenStreetMap), inside and
+/// around Southern Leyte. Finds barangays, shops and other places.
+Future<List<Place>> suggestPlaces(String query, {LatLng? near}) async {
+  final uri = Uri.https('photon.komoot.io', '/api/', {
+    'q': query,
+    'limit': '8',
+    'bbox': '124.6,9.85,125.45,10.75',
+    if (near != null) 'lat': '${near.latitude}',
+    if (near != null) 'lon': '${near.longitude}',
+  });
+  final res = await http.get(uri, headers: _headers).timeout(_timeout);
+  if (res.statusCode != 200) throw Exception('Search failed');
+  final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+  final out = <Place>[];
+  for (final f in data['features'] as List) {
+    final p = (f as Map)['properties'] as Map;
+    final at = f['geometry']['coordinates'] as List;
+    final name = (p['name'] ?? p['street']) as String?;
+    if (name == null) continue;
+    final area = <String>{
+      for (final k in const [
+        'street',
+        'locality',
+        'district',
+        'city',
+        'county',
+      ])
+        if (p[k] is String && p[k] != name) p[k] as String,
+    };
+    out.add(
+      Place(
+        name,
+        LatLng((at[1] as num).toDouble(), (at[0] as num).toDouble()),
+        note: area.take(3).join(', '),
+      ),
+    );
+  }
+  return out;
+}
+
 String _area(Object? address) {
   if (address is! Map) return '';
   final parts = <String>[];

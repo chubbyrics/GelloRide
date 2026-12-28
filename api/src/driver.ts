@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, Injectable, Put, Query, Req } from '@nestjs/common';
 import { Db } from './db';
-import { ADMIN_FEE_PCT, haversineKm, isPeriod, Period, periodStart, weekTotals } from './rates';
+import { adminFeePct, haversineKm, isPeriod, Period, periodStart, weekTotals } from './rates';
 import { AuthUser, Roles } from './security';
 
 @Injectable()
@@ -31,7 +31,7 @@ export class DriverService {
       out.push({ start: k, week: k, ...weekTotals(r?.trips ?? 0, r?.fares ?? 0, r?.fees ?? 0, r?.disc ?? 0) });
     }
     // `weeks` is kept so earlier app versions still work.
-    return { adminFeePct: ADMIN_FEE_PCT, period, rows: out, weeks: period === 'week' ? out : [] };
+    return { adminFeePct: adminFeePct(), period, rows: out, weeks: period === 'week' ? out : [] };
   }
 
   async profile(user: AuthUser) {

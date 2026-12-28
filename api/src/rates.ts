@@ -49,7 +49,11 @@ export function serviceFeeFor(service: Service, stores = 1): number {
 }
 
 /** GelloRide takes this percent of a rider's weekly income (fares without the service fee). */
-export const ADMIN_FEE_PCT = 18;
+/**
+ * GelloRide's share of rider income, in percent. 0 during the pilot: riders hand over only the P10 service fee
+ * per booking. Set ADMIN_FEE_PCT=18 on the server to start the 18% share.
+ */
+export const adminFeePct = () => Number(process.env.ADMIN_FEE_PCT) || 0;
 
 /** One rider's week: what was collected, what is the rider's income, what the rider owes GelloRide. */
 /** New passengers: this percent off their first ride (up to PROMO_MAX pesos). GelloRide pays for it, not the rider. */
@@ -65,7 +69,7 @@ export const promoDiscount = (gross: number) => Math.min(PROMO_MAX, Math.round((
  */
 export function weekTotals(trips: number, fares: number, serviceFees: number, discounts = 0) {
   const income = fares + discounts - serviceFees;
-  const adminFee = Math.round((income * ADMIN_FEE_PCT) / 100);
+  const adminFee = Math.round((income * adminFeePct()) / 100);
   return {
     trips,
     fares,

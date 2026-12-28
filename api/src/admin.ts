@@ -1,5 +1,5 @@
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Inject, Injectable, NotFoundException, Param, Patch, Post, Query, Req } from '@nestjs/common';
-import { ADMIN_FEE_PCT, isPeriod, Period, PERIOD_LENGTH, periodStart, weekTotals } from './rates';
+import { adminFeePct, isPeriod, Period, PERIOD_LENGTH, periodStart, weekTotals } from './rates';
 import * as bcrypt from 'bcryptjs';
 import { phoneOf, plateOf, text } from './auth';
 import { Db } from './db';
@@ -318,7 +318,7 @@ export class AdminService {
         [start, PERIOD_LENGTH[period]],
       )
     ).rows;
-    return { period, weekStart: start, start, adminFeePct: ADMIN_FEE_PCT, riders, total, tests };
+    return { period, weekStart: start, start, adminFeePct: adminFeePct(), riders, total, tests };
   }
 
   /** Mark a finished ride as a test (or put it back). A reason is required and is kept with who marked it and when. */

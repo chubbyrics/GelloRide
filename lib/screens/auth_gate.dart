@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/config.dart';
+import '../services/alerts.dart';
 import '../services/auth.dart';
 import '../services/tracking.dart';
 import 'customer_screen.dart';
@@ -57,8 +58,14 @@ class _AuthGateState extends State<AuthGate> {
         return ProfileSetupScreen(session: session);
       }
       return switch (session.role) {
-        Role.customer => CustomerScreen(session: session),
-        Role.driver => DriverScreen(session: session),
+        Role.customer => AlertWatcher(
+          session: session,
+          child: CustomerScreen(session: session),
+        ),
+        Role.driver => AlertWatcher(
+          session: session,
+          child: DriverScreen(session: session),
+        ),
         Role.admin => const AdminOnWebScreen(),
       };
     },

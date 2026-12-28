@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
+import '../services/alerts.dart';
 import '../services/api.dart';
 import '../services/chat.dart';
 
@@ -43,12 +44,14 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    AlertWatcher.openChat = widget.bookingId;
     _fetch();
     _timer = Timer.periodic(const Duration(seconds: 3), (_) => _fetch());
   }
 
   @override
   void dispose() {
+    AlertWatcher.openChat = null;
     _timer?.cancel();
     _input.dispose();
     _scroll.dispose();

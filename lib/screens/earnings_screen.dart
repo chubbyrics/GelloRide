@@ -212,7 +212,9 @@ class _EarningsScreenState extends State<EarningsScreen> {
                   ),
                 ),
                 Text(
-                  'Service fees ₱${_n(now, 'serviceFees')} + $pct% share ₱${_n(now, 'adminFee')}',
+                  pct == 0
+                      ? 'Service fees only. No GelloRide share during the pilot.'
+                      : 'Service fees ₱${_n(now, 'serviceFees')} + $pct% share ₱${_n(now, 'adminFee')}',
                   style: const TextStyle(color: Colors.white70),
                 ),
               ],

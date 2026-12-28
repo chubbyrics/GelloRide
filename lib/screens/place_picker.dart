@@ -72,7 +72,21 @@ class _PlaceSheetState extends State<_PlaceSheet> {
     _debounce = Timer(const Duration(milliseconds: 350), () {
       if (q.trim().isEmpty) setState(() => _map = []);
       _loadOwn(q);
+      _suggest(q.trim());
     });
+  }
+
+  /// Places from the map that appear while the person is still typing.
+  Future<void> _suggest(String q) async {
+    if (useGoogleMaps || q.length < 3) return;
+    try {
+      final results = await suggestPlaces(q, near: widget.near);
+      if (!mounted || q != _text.text.trim()) return;
+      setState(() {
+        _map = results;
+        _status = '';
+      });
+    } catch (_) {}
   }
 
   /// The map service asks us to search only when the person presses search.

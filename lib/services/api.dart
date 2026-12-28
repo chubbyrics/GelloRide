@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/config.dart';
+import 'safety.dart' show appVersion;
 
 /// A problem talking to the GelloRide server. [offline] means no connection.
 class ApiError implements Exception {
@@ -59,6 +60,7 @@ class Api {
     final headers = <String, String>{
       'content-type': 'application/json',
       'accept': 'application/json',
+      'x-app-version': appVersion,
     };
     final saved = await token();
     if (saved != null) headers['authorization'] = 'Bearer $saved';

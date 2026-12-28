@@ -3,7 +3,7 @@ import {
   Body,
   Controller,
   ForbiddenException,
-  Get,
+  Get, Headers,
   Inject,
   Injectable,
   NotFoundException,
@@ -202,8 +202,9 @@ export class BookingsService {
     if (!UUID.test(id)) throw new NotFoundException();
     const from = typeof to === 'string' ? DRIVER_STEPS[to] : undefined;
     if (!from) throw new BadRequestException('Unknown status.');
-    if (to === 'arrived' || to === 'ongoing') {
-      // The rider must really be at the pickup: a fresh GPS fix within 200 m.
+    if (to === 'arrived') {
+      // The rider must really be at the pickup (the shop for Pabili): a fresh GPS fix within 200 m.
+      // "Start trip" is only possible after this, so it is not checked again.
       const p = (await this.db.query(
         `SELECT b.pickup_lat, b.pickup_lng, d.lat, d.lng, d.location_at FROM bookings b
          JOIN drivers d ON d.user_id = b.driver_id WHERE b.id = $1 AND b.driver_id = $2`,
@@ -375,13 +376,34 @@ export class BookingsService {
   }
 }
 
+const older = (a: string, b: string) => {
+  const x = a.split('.').map(Number);
+  const y = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
+  return false;
+};
+
+/**
+ * Old apps work out prices with old rates, so the customer sees one price and the rider another.
+ * Once MIN_APP_VERSION is 0.15.0 or newer (the first app that sends its version), old apps cannot book.
+ */
+export function requireAppVersion(version?: string, min = process.env.MIN_APP_VERSION) {
+  if (!min || older(min, '0.15.0')) return;
+  if (!version || older(version, min)) {
+    throw new BadRequestException('Please update GelloRide from Google Play, then book again.');
+  }
+}
+
 @Controller()
 export class BookingsController {
   constructor(private readonly s: BookingsService) {}
 
   @Public() @Post('fare/estimate') estimate(@Body() b: any) { return this.s.estimate(b ?? {}); }
   @Roles('customer') @Get('promo') promo(@Req() r: any) { return this.s.promo(r.user); }
-  @Roles('customer') @Post('bookings') create(@Req() r: any, @Body() b: any) { return this.s.create(r.user, b ?? {}); }
+  @Roles('customer') @Post('bookings') create(@Req() r: any, @Body() b: any, @Headers('x-app-version') v?: string) {
+    requireAppVersion(v);
+    return this.s.create(r.user, b ?? {});
+  }
   @Get('bookings') list(@Req() r: any) { return this.s.list(r.user); }
   @Roles('driver') @Get('bookings/open') open(@Req() r: any) { return this.s.pending(r.user); }
   @Get('bookings/:id') one(@Req() r: any, @Param('id') id: string) { return this.s.get(r.user, id); }

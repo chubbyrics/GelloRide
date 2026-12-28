@@ -47,6 +47,11 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
   StreamSubscription<Booking?>? _sub;
   Timer? _clock;
 
+  bool get _pabili => _b.service.name == 'pabili';
+
+  /// What the pickup point is called for this kind of job.
+  String get _spot => _pabili ? 'shop' : 'pickup';
+
   LatLng get _pickup => LatLng(_b.pickupLat, _b.pickupLng);
   LatLng get _dropoff => LatLng(_b.dropoffLat, _b.dropoffLng);
   bool get _ongoing => _b.rawStatus == 'ongoing';
@@ -265,7 +270,7 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
       return Text(
         _ongoing || _previewDestination
             ? 'Head to the destination'
-            : 'Head to the pickup',
+            : 'Head to the $_spot',
         style: const TextStyle(
           color: Colors.white,
           fontSize: 18,
@@ -344,10 +349,13 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
             _pickup.latitude,
             _pickup.longitude,
           );
-    final atPickup = away != null && away <= 200;
+    // Only "arrived" needs the rider to be there. After that was checked, the
+    // trip can start even if the rider has already driven off with the
+    // passenger or the items.
+    final atPickup = _b.rawStatus == 'arrived' || (away != null && away <= 200);
     final farText = away == null
         ? 'Waiting for your GPS...'
-        : 'You are ${away < 1000 ? '${away.round()} m' : '${(away / 1000).toStringAsFixed(1)} km'} from the pickup';
+        : 'You are ${away < 1000 ? '${away.round()} m' : '${(away / 1000).toStringAsFixed(1)} km'} from the $_spot';
     if (_b.rawStatus == 'accepted' || _b.rawStatus == 'arrived') {
       final arrive = _b.rawStatus == 'accepted';
       return Column(
@@ -359,13 +367,19 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
                 : () => _run(
                     () => Bookings.step(_b.id, arrive ? 'arrived' : 'ongoing'),
                   ),
-            child: Text(arrive ? 'I have arrived' : 'Start trip'),
+            child: Text(
+              arrive
+                  ? (_pabili ? "I'm at the shop" : 'I have arrived')
+                  : (_pabili ? 'Items bought, go to customer' : 'Start trip'),
+            ),
           ),
           if (!atPickup)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
-                '$farText. Go to the pickup first.',
+                _pabili
+                    ? '$farText. Go to the shop first, then the customer.'
+                    : '$farText. Go to the pickup first.',
                 style: const TextStyle(color: Brand.muted, fontSize: 12),
               ),
             ),

@@ -7,6 +7,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule, configureApp } from '../src/app.module';
 import { Db } from '../src/db';
 import { migrate, seedAdmin, seedInvites } from '../src/migrate';
+import { requireAppVersion } from '../src/bookings';
 import { fareFor, periodStart, promoDiscount, weekStart, weekTotals } from '../src/rates';
 import { codeAt } from '../src/totp';
 import { sealExisting } from '../src/vault';
@@ -32,6 +33,9 @@ const photo = (kind: string, token: string) => call('PUT', `/me/photo/${kind}`, 
 
 const pickup = { label: 'Maasin Plaza', lat: 10.1325, lng: 124.8369 };
 const drop = { label: 'Maasin Hospital', lat: 10.1500, lng: 124.8500 };
+
+// The share tests use the normal 18%; the pilot default is 0.
+process.env.ADMIN_FEE_PCT = '18';
 
 describe('GelloRide API on Postgres', () => {
   let admin = '', cust = '', other = '', driver = '', driverId = '', bookingId = '';
@@ -343,13 +347,14 @@ describe('GelloRide API on Postgres', () => {
     assert.equal(far.status, 400);
     assert.match(far.json.message, /pickup/);
     await call('PUT', '/driver/location', { lat: pickup.lat, lng: pickup.lng }, driver);
+    await lite.query("UPDATE drivers SET location_at = now() - interval '10 minutes'");
+    assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'arrived' }, driver)).status, 400);
+    await call('PUT', '/driver/location', { lat: pickup.lat, lng: pickup.lng }, driver);
     // Cannot start a trip without arriving first.
     assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'ongoing' }, driver)).status, 400);
     assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'arrived' }, driver)).status, 201);
-    // A stale location is refused too.
-    await lite.query("UPDATE drivers SET location_at = now() - interval '10 minutes'");
-    assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'ongoing' }, driver)).status, 400);
-    await call('PUT', '/driver/location', { lat: pickup.lat, lng: pickup.lng }, driver);
+    // Arrival was checked, so the trip can start even after driving off with the passenger or the items.
+    await lite.query('UPDATE drivers SET lat = 10.14, lng = 124.84');
     assert.equal((await call('POST', `/bookings/${bookingId}/status`, { status: 'ongoing' }, driver)).status, 201);
     await lite.query('UPDATE drivers SET lat = 10.14, lng = 124.84');
     const started = (await call('GET', `/bookings/${bookingId}`, undefined, cust)).json;
@@ -652,5 +657,16 @@ describe('GelloRide API on Postgres', () => {
     const peekId = ((await lite.query("SELECT id FROM users WHERE email = 'peek@x.ph'")).rows[0] as any).id;
     assert.equal((await call('POST', `/admin/admins/${peekId}/reveal`, { allow: true }, peek)).status, 403);
     assert.equal((await call('POST', `/admin/admins/${peekId}/reveal`, { allow: true }, admin)).status, 201);
+  });
+
+  it('blocks old apps from booking once MIN_APP_VERSION is 0.15.0 or newer', () => {
+    assert.doesNotThrow(() => requireAppVersion(undefined, undefined));
+    assert.doesNotThrow(() => requireAppVersion(undefined, '0.14.1'));
+    assert.throws(() => requireAppVersion(undefined, '0.15.0'), /update GelloRide/);
+    assert.throws(() => requireAppVersion('0.14.1', '0.15.0'), /update GelloRide/);
+    assert.doesNotThrow(() => requireAppVersion('0.15.0', '0.15.0'));
+    delete process.env.ADMIN_FEE_PCT;
+    assert.equal(weekTotals(6, 560, 60).owes, 60, 'pilot: only the P10 per booking');
+    process.env.ADMIN_FEE_PCT = '18';
   });
 });
