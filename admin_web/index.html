@@ -575,36 +575,40 @@ body.staff .superonly{display:none!important}
     const adminCount = Math.max(1, Number(saved('gr_admins')) || 5);
     const runCost = Math.max(0, Number(saved('gr_cost')) || 0);
     const pool = Math.max(0, t.owes - runCost);
+    const settle = (v) => v < 0 ? 'GelloRide pays rider ' + peso(-v) : 'Rider pays ' + peso(v);
+    const net = (v) => v < 0 ? '- ' + peso(-v) : peso(v);
     const each = Math.floor(pool / adminCount);
     const leftover = pool - each * adminCount;
-    const rows = r.riders.map((x) => el('tr', {}, el('td', {}, x.name), el('td', {}, String(x.trips)), el('td', {}, peso(x.fares)), el('td', {}, peso(x.serviceFees)),
-      el('td', {}, peso(x.income)), el('td', {}, el('b', {}, peso(x.adminFee))), el('td', {}, peso(x.keep)), el('td', {}, el('b', {}, peso(x.owes)))));
+    const rows = r.riders.map((x) => el('tr', {}, el('td', {}, x.name), el('td', {}, String(x.trips)), el('td', {}, peso(x.fares + x.discounts)), el('td', {}, x.discounts ? '- ' + peso(x.discounts) : '—'), el('td', {}, peso(x.fares)), el('td', {}, peso(x.serviceFees)),
+      el('td', {}, peso(x.income)), el('td', {}, el('b', {}, peso(x.adminFee))), el('td', {}, peso(x.keep)), el('td', {}, el('b', {}, settle(x.owes)))));
     $('earnings').replaceChildren(el('div', { class: 'card' },
       el('div', { class: 'row' }, periodSel, weekSel, el('span', { class: 'muted' }, rangeText)),
-      el('div', { class: 'note' }, 'Rider income = fares collected without the service fee. GelloRide takes ' + r.adminFeePct + '% of that income each week. "Rider pays GelloRide" = service fees + the ' + r.adminFeePct + '% share (riders collect cash, so this is what they hand over). The real payment is weekly; day and month views are for reading only.'),
+      el('div', { class: 'note' }, 'Rider income = fares collected without the service fee. GelloRide takes ' + r.adminFeePct + '% of that income each week. To settle = service fees + the ' + r.adminFeePct + '% share - promo discounts (GelloRide pays the discount back to the rider). The real payment is weekly; day and month views are for reading only.'),
       el('div', { class: 'two' },
         el('div', {}, el('div', { class: 'muted' }, 'GelloRide share (' + r.adminFeePct + '%)'), el('div', { class: 'big' }, peso(t.adminFee))),
         el('div', {}, el('div', { class: 'muted' }, 'Service fees'), el('div', { class: 'big' }, peso(t.serviceFees))),
-        el('div', {}, el('div', { class: 'muted' }, 'Riders pay GelloRide'), el('div', { class: 'big' }, peso(t.owes)))),
+        el('div', {}, el('div', { class: 'muted' }, 'Promo discounts to pay back'), el('div', { class: 'big' }, peso(t.discounts))),
+        el('div', {}, el('div', { class: 'muted' }, 'GelloRide net'), el('div', { class: 'big' }, net(t.owes)))),
       el('div', { class: 'card', style: 'background:var(--ice);margin-bottom:14px' }, el('h3', {}, 'Split between the admins'),
-        el('p', { class: 'muted', style: 'margin:0 0 8px' }, 'Money GelloRide receives this ' + unit + ' = service fees + the ' + r.adminFeePct + '% share. Take off the app running costs (server, SMS, maps), then it is split equally.'),
+        el('p', { class: 'muted', style: 'margin:0 0 8px' }, 'Money GelloRide receives this ' + unit + ' = service fees + the ' + r.adminFeePct + '% share - promo discounts. Take off the app running costs (server, SMS, maps), then it is split equally.'),
         el('div', { class: 'inline' },
           el('label', {}, 'Number of admins ', el('input', { type: 'number', min: '1', value: String(adminCount), style: 'width:80px', onchange: (e) => { keep('gr_admins', String(Math.max(1, Math.floor(Number(e.target.value) || 1)))); renderEarnings(); } })),
           el('label', {}, 'Running costs for this ' + unit + ' (₱) ', el('input', { type: 'number', min: '0', value: String(runCost), style: 'width:110px', onchange: (e) => { keep('gr_cost', String(Math.max(0, Number(e.target.value) || 0))); renderEarnings(); } }))),
         el('table', {}, el('tbody', {},
           el('tr', {}, el('td', {}, 'Service fees (₱10 per trip, ₱10 per shop for Pabili)'), el('td', {}, peso(t.serviceFees))),
           el('tr', {}, el('td', {}, r.adminFeePct + '% share of rider income'), el('td', {}, peso(t.adminFee))),
-          el('tr', {}, el('td', {}, el('b', {}, 'Riders pay GelloRide')), el('td', {}, el('b', {}, peso(t.owes)))),
+          el('tr', {}, el('td', {}, 'Less promo discounts paid back to riders'), el('td', {}, '- ' + peso(t.discounts))),
+          el('tr', {}, el('td', {}, el('b', {}, 'GelloRide net')), el('td', {}, el('b', {}, net(t.owes)))),
           el('tr', {}, el('td', {}, 'Less running costs'), el('td', {}, '- ' + peso(runCost))),
           el('tr', {}, el('td', {}, el('b', {}, 'To share between ' + adminCount + ' admin' + (adminCount === 1 ? '' : 's'))), el('td', {}, el('b', {}, peso(pool)))),
           el('tr', {}, el('td', {}, el('b', {}, 'Each admin receives')), el('td', { class: 'big' }, peso(each))))),
+        t.owes < 0 ? el('p', { class: 'muted', style: 'margin:6px 0 0' }, 'The promo costs more than the service fees this ' + unit + ', so there is nothing to split.') : '',
         leftover ? el('p', { class: 'muted', style: 'margin:6px 0 0' }, peso(leftover) + ' left over after splitting evenly.') : ''),
       r.riders.length ? el('div', { class: 'scroll' }, el('table', {},
-        el('thead', {}, el('tr', {}, ['Rider', 'Trips', 'Collected', 'Service fees', 'Rider income', r.adminFeePct + '% share', 'Rider keeps', 'Rider pays GelloRide'].map((h) => el('th', {}, h)))),
-        el('tbody', {}, rows, el('tr', {}, el('td', {}, el('b', {}, 'Total')), el('td', {}, String(t.trips)), el('td', {}, peso(t.fares)), el('td', {}, peso(t.serviceFees)),
-          el('td', {}, peso(t.income)), el('td', {}, el('b', {}, peso(t.adminFee))), el('td', {}, peso(t.keep)), el('td', {}, el('b', {}, peso(t.owes)))))))
+        el('thead', {}, el('tr', {}, ['Rider', 'Trips', 'Original price', 'Promo discount', 'Cash collected', 'Service fees', 'Rider income', r.adminFeePct + '% share', 'Rider keeps', 'To settle'].map((h) => el('th', {}, h)))),
+        el('tbody', {}, rows, el('tr', {}, el('td', {}, el('b', {}, 'Total')), el('td', {}, String(t.trips)), el('td', {}, peso(t.fares + t.discounts)), el('td', {}, t.discounts ? '- ' + peso(t.discounts) : '—'), el('td', {}, peso(t.fares)), el('td', {}, peso(t.serviceFees)),
+          el('td', {}, peso(t.income)), el('td', {}, el('b', {}, peso(t.adminFee))), el('td', {}, peso(t.keep)), el('td', {}, el('b', {}, settle(t.owes)))))))
         : el('p', { class: 'muted' }, 'No finished trips in this ' + unit + '.'),
-      t.promoGiven ? el('p', { class: 'muted' }, 'Promo discounts given to passengers: ' + peso(t.promoGiven) + ' (18% off their first 3 trips; riders collect this much less and pay no share).') : '',
       r.tests && r.tests.length ? el('div', { class: 'card', style: 'background:#fff7e6;margin-top:14px' }, el('h3', {}, 'Rides marked as TEST (not counted above)'),
         el('p', { class: 'muted', style: 'margin:0 0 8px' }, 'Check these from time to time. Each one has a reason and the admin who marked it.'),
         el('div', { class: 'scroll' }, el('table', {},
@@ -650,7 +654,7 @@ body.staff .superonly{display:none!important}
         ['Customer', b.customer_name || '—'], ['Customer mobile', b.customer_mobile || '—'], ['Driver', b.driver_name || '—'],
         ['Pickup', b.pickup_label], ['Drop-off', b.drop_label], ['Distance', b.km != null ? Number(b.km).toFixed(1) + ' km' : '—'],
         ['Shops (Pabili)', b.service === 'pabili' ? String(b.stores || 1) : '—'],
-        ['Fare (without service fee)', peso(b.fare + (b.discount || 0) - (b.service_fee || 0))], ['Service fee', peso(b.service_fee || 0)], ['Promo (first 3 trips)', b.discount ? '- ' + peso(b.discount) : '—'], ['Total paid by customer', peso(b.fare)], ['Test ride', b.is_test ? 'YES: ' + (b.test_reason || '') : 'No'], ['Payment', b.payment_method + ' · ' + b.payment_status], ['Note', b.note || '—'], ['Cancel reason', b.status === 'cancelled' ? ((b.cancelled_by || '') + ': ' + (b.cancel_reason || '—')) : '—'],
+        ['Original price (before promo)', peso(b.fare + (b.discount || 0))], ['Fare (without service fee)', peso(b.fare + (b.discount || 0) - (b.service_fee || 0))], ['Service fee', peso(b.service_fee || 0)], ['Promo (18% off, first 3 trips)', b.discount ? '- ' + peso(b.discount) + ' (GelloRide pays the rider this)' : '—'], ['Total paid by customer', peso(b.fare)], ['Test ride', b.is_test ? 'YES: ' + (b.test_reason || '') : 'No'], ['Payment', b.payment_method + ' · ' + b.payment_status], ['Note', b.note || '—'], ['Cancel reason', b.status === 'cancelled' ? ((b.cancelled_by || '') + ': ' + (b.cancel_reason || '—')) : '—'],
       ];
       const m = el('div', { class: 'modal', onclick: (e) => { if (e.target === m) m.remove(); } },
         el('div', { class: 'formcard' }, el('h2', {}, 'Trip ' + tripId(b)),
@@ -664,7 +668,7 @@ body.staff .superonly{display:none!important}
       el('td', {}, new Date(b.created_at).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' })),
       el('td', {}, el('a', { href: '#', style: 'font-weight:700;font-family:monospace', onclick: (e) => { e.preventDefault(); showTrip(b); } }, tripId(b))),
       el('td', {}, b.service),
-      el('td', {}, peso(b.fare)),
+      el('td', {}, peso(b.fare), b.discount ? el('div', { class: 'muted', style: 'white-space:nowrap' }, 'was ' + peso(b.fare + b.discount) + ' ', el('span', { class: 'pill ok' }, 'PROMO')) : ''),
       el('td', {}, b.payment_method + ' · ', el('span', { class: 'pill ' + (b.payment_status === 'paid' ? 'ok' : b.payment_status === 'review' ? 'bad' : '') }, b.payment_status)),
       el('td', {}, el('span', { class: 'pill' }, b.status), b.is_test ? el('span', { class: 'pill bad', title: b.test_reason || '' }, 'TEST') : ''),
       el('td', {}, b.driver_name || '—'),

@@ -199,12 +199,14 @@ class _EarningsScreenState extends State<EarningsScreen> {
                   style: const TextStyle(color: Colors.white70),
                 ),
                 const SizedBox(height: 4),
-                const Text(
-                  'You pay GelloRide',
-                  style: TextStyle(color: Colors.white, fontSize: 16),
+                Text(
+                  _n(now, 'owes') < 0
+                      ? 'GelloRide pays you'
+                      : 'You pay GelloRide',
+                  style: const TextStyle(color: Colors.white, fontSize: 16),
                 ),
                 Text(
-                  '₱${_n(now, 'owes')}',
+                  '₱${_n(now, 'owes').abs()}',
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 40,
@@ -245,7 +247,18 @@ class _EarningsScreenState extends State<EarningsScreen> {
                     '₱${_n(rows[i], 'adminFee')}',
                   ),
                   const Divider(),
-                  _row('Pay GelloRide', '₱${_n(rows[i], 'owes')}', bold: true),
+                  if (_n(rows[i], 'discounts') > 0)
+                    _row(
+                      'Less promo GelloRide pays you',
+                      '-₱${_n(rows[i], 'discounts')}',
+                    ),
+                  _row(
+                    _n(rows[i], 'owes') < 0
+                        ? 'GelloRide pays you'
+                        : 'Pay GelloRide',
+                    '₱${_n(rows[i], 'owes').abs()}',
+                    bold: true,
+                  ),
                   _row(
                     'You keep',
                     '₱${_n(rows[i], 'keep')}',

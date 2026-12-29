@@ -151,9 +151,9 @@ describe('GelloRide API on Postgres', () => {
   });
 
   it('computes the weekly rider earnings with the 18% admin fee', async () => {
-    assert.deepEqual(weekTotals(3, 200, 30), { trips: 3, fares: 200, serviceFees: 30, income: 170, adminFee: 31, keep: 139, owes: 61, discounts: 0, promoGiven: 0 });
-    // A promo is given by the rider: it is only reported, and never added back to income.
-    assert.deepEqual(weekTotals(1, 50, 10, 10), { trips: 1, fares: 50, serviceFees: 10, income: 40, adminFee: 7, keep: 33, owes: 17, discounts: 0, promoGiven: 10 });
+    assert.deepEqual(weekTotals(3, 200, 30), { trips: 3, fares: 200, serviceFees: 30, income: 170, adminFee: 31, keep: 139, owes: 61, discounts: 0 });
+    // A promo is paid by GelloRide: income counts the original price and the rider hands over less.
+    assert.deepEqual(weekTotals(1, 50, 10, 10), { trips: 1, fares: 50, serviceFees: 10, income: 50, adminFee: 9, keep: 41, owes: 9, discounts: 10 });
     assert.equal(weekStart(0, Date.parse('2026-12-26T10:00:00+08:00')), '2026-12-21'); // a Saturday
     assert.equal(weekStart(1, Date.parse('2026-12-21T00:30:00+08:00')), '2026-12-14'); // Monday morning
     const mine = (await call('GET', '/driver/earnings', undefined, driver)).json;

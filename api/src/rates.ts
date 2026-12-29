@@ -57,9 +57,9 @@ export const adminFeePct = () => Number(process.env.ADMIN_FEE_PCT) || 0;
 
 /** One rider's week: what was collected, what is the rider's income, what the rider owes GelloRide. */
 /**
- * Pilot promo: passengers get 18% off their first 3 trips. It runs while GelloRide takes no share
- * (ADMIN_FEE_PCT unset or 0): the rider gives the discount instead of the 18% share and remits only the
- * service fee, so it ends by itself when the share is turned on. No peso cap (PROMO_MAX is what older apps read).
+ * Pilot promo: passengers get 18% off their first 3 trips and GelloRide pays it back to the rider.
+ * It runs while GelloRide takes no share (ADMIN_FEE_PCT unset or 0), so it ends when the share is turned on.
+ * No peso cap (PROMO_MAX is what older apps read).
  */
 export const PROMO_TRIPS = 3;
 export const PROMO_PCT = 18;
@@ -68,12 +68,12 @@ export const promoActive = () => adminFeePct() === 0;
 export const promoDiscount = (gross: number) => Math.round((gross * PROMO_PCT) / 100);
 
 /**
- * `fares` is the cash the rider collected (after any promo), so the rider's income and what the rider hands
- * over are worked out from it. `promoGiven` is only shown, so admins can see what the promo cost.
- * `discounts` stays 0: older apps add it to the rider's earnings.
+ * `fares` is the cash the rider collected (after any promo) and `discounts` the promo pesos GelloRide pays back.
+ * Rider income counts the original price, so the rider loses nothing; `owes` goes down by the discount and
+ * is negative when GelloRide has to pay the rider.
  */
-export function weekTotals(trips: number, fares: number, serviceFees: number, promoGiven = 0) {
-  const income = fares - serviceFees;
+export function weekTotals(trips: number, fares: number, serviceFees: number, discounts = 0) {
+  const income = fares + discounts - serviceFees;
   const adminFee = Math.round((income * adminFeePct()) / 100);
   return {
     trips,
@@ -82,9 +82,8 @@ export function weekTotals(trips: number, fares: number, serviceFees: number, pr
     income,
     adminFee,
     keep: income - adminFee,
-    owes: serviceFees + adminFee,
-    discounts: 0,
-    promoGiven,
+    owes: serviceFees + adminFee - discounts,
+    discounts,
   };
 }
 

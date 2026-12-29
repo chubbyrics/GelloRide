@@ -576,6 +576,19 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
                             },
                           ),
                         ),
+                      if (_b.discount > 0)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            'Promo ride: collect ₱${_b.fare}. GelloRide pays you '
+                            'the ₱${_b.discount} discount (full price ₱${_b.fare + _b.discount}).',
+                            style: const TextStyle(
+                              color: Brand.deep,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
                       _routeChips(),
                       Row(
                         children: [
