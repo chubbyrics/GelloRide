@@ -12,7 +12,7 @@ text = manifest.read_text()
 if 'ACCESS_FINE_LOCATION' not in text:
     names = ['INTERNET', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION',
              'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_LOCATION', 'WAKE_LOCK',
-             'POST_NOTIFICATIONS']
+             'POST_NOTIFICATIONS', 'USE_BIOMETRIC']
     perms = ''.join(
         f'    <uses-permission android:name="android.permission.{n}"/>\n'
         for n in names)
@@ -27,11 +27,26 @@ if key and 'com.google.android.geo.API_KEY' not in text:
     text = text.replace('</application>', meta, 1)
 manifest.write_text(text)
 
+# The fingerprint prompt needs a FragmentActivity, and an AppCompat theme on
+# Android 8 and older.
+activities = list(pathlib.Path('android/app/src/main/kotlin').rglob('MainActivity.kt'))
+assert len(activities) == 1, 'MainActivity.kt not found'
+code = activities[0].read_text()
+if 'FlutterFragmentActivity' not in code:
+    assert 'FlutterActivity' in code
+    activities[0].write_text(code.replace('FlutterActivity', 'FlutterFragmentActivity'))
+for styles in pathlib.Path('android/app/src/main/res').glob('values*/styles.xml'):
+    xml = styles.read_text()
+    xml = re.sub(r'(<style name="LaunchTheme" parent=")[^"]*(")',
+                 r'\1Theme.AppCompat.DayNight.NoActionBar\2', xml)
+    styles.write_text(xml)
+
 info = pathlib.Path('ios/Runner/Info.plist')
 data = plistlib.loads(info.read_bytes())
 data['CFBundleDisplayName'] = 'GelloRide'
 data['NSLocationWhenInUseUsageDescription'] = (
     'GelloRide uses your location to set pickup points and run the fare meter.')
+data['NSFaceIDUsageDescription'] = 'GelloRide uses Face ID to unlock the app.'
 data['UIBackgroundModes'] = ['location']
 data['NSCameraUsageDescription'] = 'GelloRide uses the camera for your selfie and driver license photo.'
 data['NSPhotoLibraryUsageDescription'] = 'GelloRide lets you choose a photo of your driver license.'
@@ -65,4 +80,9 @@ t = t.replace('compileOptions {', 'compileOptions {\n        isCoreLibraryDesuga
 t += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
 open(p, 'w').write(t)
 PY
+fi
+
+# AppCompat themes, used by the fingerprint prompt.
+if [ -f "$app_gradle" ] && ! grep -q 'androidx.appcompat' "$app_gradle"; then
+  printf '\ndependencies {\n    implementation("androidx.appcompat:appcompat:1.7.0")\n}\n' >> "$app_gradle"
 fi

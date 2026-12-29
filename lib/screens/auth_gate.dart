@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../core/config.dart';
 import '../services/alerts.dart';
+import '../services/app_lock.dart';
 import '../services/auth.dart';
 import '../services/tracking.dart';
 import 'customer_screen.dart';
 import 'intro_screen.dart';
+import 'lock_gate.dart';
 import 'profile_setup_screen.dart';
 import 'splash_screen.dart';
 import 'staff_screens.dart';
@@ -38,6 +40,7 @@ class _AuthGateState extends State<AuthGate> {
         results[1] == false || (introEveryLaunch && !_introShownThisLaunch);
     _showIntro = session == null && unseen;
     if (_showIntro) _introShownThisLaunch = true;
+    if (session != null) await AppLock.start(session.id);
     return session;
   }
 
@@ -60,11 +63,17 @@ class _AuthGateState extends State<AuthGate> {
       return switch (session.role) {
         Role.customer => AlertWatcher(
           session: session,
-          child: CustomerScreen(session: session),
+          child: FingerprintOffer(
+            userId: session.id,
+            child: CustomerScreen(session: session),
+          ),
         ),
         Role.driver => AlertWatcher(
           session: session,
-          child: DriverScreen(session: session),
+          child: FingerprintOffer(
+            userId: session.id,
+            child: DriverScreen(session: session),
+          ),
         ),
         Role.admin => const AdminOnWebScreen(),
       };

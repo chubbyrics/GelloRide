@@ -13,6 +13,7 @@ import 'earnings_screen.dart';
 import 'meter_screen.dart';
 import 'payments.dart';
 import 'terms_screen.dart';
+import 'fingerprint_tile.dart';
 
 class AccountTab extends StatefulWidget {
   const AccountTab({super.key, required this.session});
@@ -253,6 +254,7 @@ class _AccountTabState extends State<AccountTab> {
               ),
             ),
           ),
+        if (_s.role != Role.admin) FingerprintTile(userId: _s.id),
         if (!isOnline)
           const Card(
             child: ListTile(

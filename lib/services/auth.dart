@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/config.dart';
 import 'api.dart';
+import 'app_lock.dart';
 
 bool get isOnline => apiUrl.isNotEmpty;
 
@@ -276,6 +277,8 @@ class Auth {
   }
 
   static Future<void> logout() async {
+    // The next person to sign in must use a password, not this fingerprint.
+    await AppLock.turnOff();
     final prefs = await SharedPreferences.getInstance();
     if (isOnline) {
       await Api.setToken(null);
