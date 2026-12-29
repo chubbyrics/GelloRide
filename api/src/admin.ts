@@ -304,7 +304,7 @@ export class AdminService {
     const riders = rows.map((r) => ({ id: r.id, name: r.full_name, ...weekTotals(r.trips, r.fares, r.fees, r.disc) }));
     const total = riders.reduce(
       (t, r) => weekTotalsAdd(t, r),
-      { trips: 0, fares: 0, serviceFees: 0, income: 0, adminFee: 0, keep: 0, owes: 0, discounts: 0 },
+      { trips: 0, fares: 0, serviceFees: 0, income: 0, adminFee: 0, keep: 0, owes: 0, discounts: 0, promoGiven: 0 },
     );
     // Rides marked as test are left out of the money above but listed here, with the reason, so they can be checked.
     const tests = (
@@ -379,4 +379,5 @@ const weekTotalsAdd = (t: any, r: any) => ({
   keep: t.keep + r.keep,
   owes: t.owes + r.owes,
   discounts: t.discounts + r.discounts,
+  promoGiven: t.promoGiven + r.promoGiven,
 });

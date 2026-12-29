@@ -151,9 +151,9 @@ describe('GelloRide API on Postgres', () => {
   });
 
   it('computes the weekly rider earnings with the 18% admin fee', async () => {
-    assert.deepEqual(weekTotals(3, 200, 30), { trips: 3, fares: 200, serviceFees: 30, income: 170, adminFee: 31, keep: 139, owes: 61, discounts: 0 });
-    // A P10 promo the rider did not collect: income counts the full price, the rider hands over P10 less.
-    assert.deepEqual(weekTotals(1, 50, 10, 10), { trips: 1, fares: 50, serviceFees: 10, income: 50, adminFee: 9, keep: 41, owes: 9, discounts: 10 });
+    assert.deepEqual(weekTotals(3, 200, 30), { trips: 3, fares: 200, serviceFees: 30, income: 170, adminFee: 31, keep: 139, owes: 61, discounts: 0, promoGiven: 0 });
+    // A promo is given by the rider: it is only reported, and never added back to income.
+    assert.deepEqual(weekTotals(1, 50, 10, 10), { trips: 1, fares: 50, serviceFees: 10, income: 40, adminFee: 7, keep: 33, owes: 17, discounts: 0, promoGiven: 10 });
     assert.equal(weekStart(0, Date.parse('2026-12-26T10:00:00+08:00')), '2026-12-21'); // a Saturday
     assert.equal(weekStart(1, Date.parse('2026-12-21T00:30:00+08:00')), '2026-12-14'); // Monday morning
     const mine = (await call('GET', '/driver/earnings', undefined, driver)).json;
@@ -177,15 +177,15 @@ describe('GelloRide API on Postgres', () => {
     assert.equal((await call('GET', '/admin/earnings', undefined, cust)).status, 403);
   });
 
-  it('gives new passengers a first-ride promo once, and lets admins mark test rides', async () => {
-    assert.equal(promoDiscount(60), 12);
-    assert.equal(promoDiscount(500), 20, 'capped');
+  it('has no promo while the share is on, and lets admins mark test rides', async () => {
+    assert.equal(promoDiscount(90), 16);
+    assert.equal(promoDiscount(500), 90, 'no cap');
     const p = (await call('GET', '/promo', undefined, cust)).json;
-    assert.equal(p.pct, 20);
-    assert.equal(p.eligible, false, 'promo is switched off for now');
+    assert.equal(p.pct, 18);
+    assert.equal(p.eligible, false, 'no promo while the 18% share is on');
     assert.equal((await call('GET', '/promo')).status, 401);
     const rows = (await lite.query("SELECT id, discount FROM bookings WHERE customer_id = (SELECT id FROM users WHERE email = $1) ORDER BY created_at", ['c@x.ph'])).rows as any[];
-    if (rows.length) assert.equal(rows.filter((x) => x.discount > 0).length <= 1, true, 'never more than one promo');
+    if (rows.length) assert.equal(rows.every((x) => x.discount === 0), true);
     const id = (await lite.query("SELECT id, status FROM bookings LIMIT 1")).rows[0] as any;
     if (id) {
       await lite.query("UPDATE bookings SET status = 'completed' WHERE id = $1", [id.id]);
@@ -240,7 +240,7 @@ describe('GelloRide API on Postgres', () => {
     assert.equal(r.status, 201);
     assert.notEqual(r.json.fare, 1);
     assert.equal(r.json.fare + r.json.discount, fareFor('pabili', r.json.km));
-    assert.equal(r.json.discount, 0, 'promo is switched off for now');
+    assert.equal(r.json.discount, 0, 'no promo while the 18% share is on');
     assert.equal(r.json.customer_name, 'Cust');
     assert.equal(r.json.customer_mobile, '09171234567', 'comes from the account, not the request');
     bookingId = r.json.id;
@@ -668,5 +668,27 @@ describe('GelloRide API on Postgres', () => {
     delete process.env.ADMIN_FEE_PCT;
     assert.equal(weekTotals(6, 560, 60).owes, 60, 'pilot: only the P10 per booking');
     process.env.ADMIN_FEE_PCT = '18';
+  });
+
+  it('gives 18% off the first 3 trips during the pilot', async () => {
+    const who = (await lite.query("SELECT id FROM users WHERE email = 'c@x.ph'")).rows[0] as any;
+    const before = (await lite.query('SELECT id, status FROM bookings WHERE customer_id = $1', [who.id])).rows as any[];
+    await lite.query("UPDATE bookings SET status = 'cancelled' WHERE customer_id = $1", [who.id]);
+    delete process.env.ADMIN_FEE_PCT;
+    try {
+      const got: number[] = [];
+      for (let i = 0; i < 4; i++) {
+        const b = (await call('POST', '/bookings', { service: 'sakay', km: 4, pickup, drop }, cust)).json;
+        assert.equal(b.fare + b.discount, fareFor('sakay', b.km));
+        got.push(b.discount);
+        await lite.query("UPDATE bookings SET status = 'completed' WHERE id = $1", [b.id]);
+      }
+      assert.ok(got[0] > 0 && got[1] > 0 && got[2] > 0);
+      assert.equal(got[3], 0, 'the fourth trip is full price');
+      assert.equal((await call('GET', '/promo', undefined, cust)).json.eligible, false);
+    } finally {
+      process.env.ADMIN_FEE_PCT = '18';
+      assert.ok(before.length >= 0);
+    }
   });
 });

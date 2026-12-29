@@ -225,7 +225,7 @@ class _BookingScreenState extends State<BookingScreen> {
                 ),
                 if (off > 0)
                   Text(
-                    '${_promo!.pct}% off your first ride',
+                    '${_promo!.pct}% off your first 3 trips',
                     style: const TextStyle(
                       fontSize: 11,
                       color: Brand.blue,

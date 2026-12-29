@@ -604,7 +604,7 @@ body.staff .superonly{display:none!important}
         el('tbody', {}, rows, el('tr', {}, el('td', {}, el('b', {}, 'Total')), el('td', {}, String(t.trips)), el('td', {}, peso(t.fares)), el('td', {}, peso(t.serviceFees)),
           el('td', {}, peso(t.income)), el('td', {}, el('b', {}, peso(t.adminFee))), el('td', {}, peso(t.keep)), el('td', {}, el('b', {}, peso(t.owes)))))))
         : el('p', { class: 'muted' }, 'No finished trips in this ' + unit + '.'),
-      t.discounts ? el('p', { class: 'muted' }, 'New passenger promos paid by GelloRide: ' + peso(t.discounts) + ' (the rider hands over this much less).') : '',
+      t.promoGiven ? el('p', { class: 'muted' }, 'Promo discounts given to passengers: ' + peso(t.promoGiven) + ' (18% off their first 3 trips; riders collect this much less and pay no share).') : '',
       r.tests && r.tests.length ? el('div', { class: 'card', style: 'background:#fff7e6;margin-top:14px' }, el('h3', {}, 'Rides marked as TEST (not counted above)'),
         el('p', { class: 'muted', style: 'margin:0 0 8px' }, 'Check these from time to time. Each one has a reason and the admin who marked it.'),
         el('div', { class: 'scroll' }, el('table', {},
@@ -650,7 +650,7 @@ body.staff .superonly{display:none!important}
         ['Customer', b.customer_name || '—'], ['Customer mobile', b.customer_mobile || '—'], ['Driver', b.driver_name || '—'],
         ['Pickup', b.pickup_label], ['Drop-off', b.drop_label], ['Distance', b.km != null ? Number(b.km).toFixed(1) + ' km' : '—'],
         ['Shops (Pabili)', b.service === 'pabili' ? String(b.stores || 1) : '—'],
-        ['Fare (without service fee)', peso(b.fare + (b.discount || 0) - (b.service_fee || 0))], ['Service fee', peso(b.service_fee || 0)], ['New passenger promo', b.discount ? '- ' + peso(b.discount) : '—'], ['Total paid by customer', peso(b.fare)], ['Test ride', b.is_test ? 'YES: ' + (b.test_reason || '') : 'No'], ['Payment', b.payment_method + ' · ' + b.payment_status], ['Note', b.note || '—'], ['Cancel reason', b.status === 'cancelled' ? ((b.cancelled_by || '') + ': ' + (b.cancel_reason || '—')) : '—'],
+        ['Fare (without service fee)', peso(b.fare + (b.discount || 0) - (b.service_fee || 0))], ['Service fee', peso(b.service_fee || 0)], ['Promo (first 3 trips)', b.discount ? '- ' + peso(b.discount) : '—'], ['Total paid by customer', peso(b.fare)], ['Test ride', b.is_test ? 'YES: ' + (b.test_reason || '') : 'No'], ['Payment', b.payment_method + ' · ' + b.payment_status], ['Note', b.note || '—'], ['Cancel reason', b.status === 'cancelled' ? ((b.cancelled_by || '') + ': ' + (b.cancel_reason || '—')) : '—'],
       ];
       const m = el('div', { class: 'modal', onclick: (e) => { if (e.target === m) m.remove(); } },
         el('div', { class: 'formcard' }, el('h2', {}, 'Trip ' + tripId(b)),

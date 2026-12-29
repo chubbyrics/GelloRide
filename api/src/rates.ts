@@ -56,19 +56,24 @@ export function serviceFeeFor(service: Service, stores = 1): number {
 export const adminFeePct = () => Number(process.env.ADMIN_FEE_PCT) || 0;
 
 /** One rider's week: what was collected, what is the rider's income, what the rider owes GelloRide. */
-/** New passengers: this percent off their first ride (up to PROMO_MAX pesos). GelloRide pays for it, not the rider. */
-/** Switched off until the admins agree on it. Set to true to turn the promo back on. */
-export const PROMO_ENABLED = false;
-export const PROMO_PCT = 20;
-export const PROMO_MAX = 20;
-export const promoDiscount = (gross: number) => Math.min(PROMO_MAX, Math.round((gross * PROMO_PCT) / 100));
+/**
+ * Pilot promo: passengers get 18% off their first 3 trips. It runs while GelloRide takes no share
+ * (ADMIN_FEE_PCT unset or 0): the rider gives the discount instead of the 18% share and remits only the
+ * service fee, so it ends by itself when the share is turned on. No peso cap (PROMO_MAX is what older apps read).
+ */
+export const PROMO_TRIPS = 3;
+export const PROMO_PCT = 18;
+export const PROMO_MAX = 1_000_000;
+export const promoActive = () => adminFeePct() === 0;
+export const promoDiscount = (gross: number) => Math.round((gross * PROMO_PCT) / 100);
 
 /**
- * `fares` is the cash the rider collected (after any promo), `discounts` the promo pesos GelloRide covers.
- * Rider income counts the full price, so the rider is not hurt by the promo; the rider hands over less.
+ * `fares` is the cash the rider collected (after any promo), so the rider's income and what the rider hands
+ * over are worked out from it. `promoGiven` is only shown, so admins can see what the promo cost.
+ * `discounts` stays 0: older apps add it to the rider's earnings.
  */
-export function weekTotals(trips: number, fares: number, serviceFees: number, discounts = 0) {
-  const income = fares + discounts - serviceFees;
+export function weekTotals(trips: number, fares: number, serviceFees: number, promoGiven = 0) {
+  const income = fares - serviceFees;
   const adminFee = Math.round((income * adminFeePct()) / 100);
   return {
     trips,
@@ -77,8 +82,9 @@ export function weekTotals(trips: number, fares: number, serviceFees: number, di
     income,
     adminFee,
     keep: income - adminFee,
-    owes: serviceFees + adminFee - discounts,
-    discounts,
+    owes: serviceFees + adminFee,
+    discounts: 0,
+    promoGiven,
   };
 }
 
