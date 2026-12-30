@@ -142,6 +142,8 @@ describe('GelloRide API on Postgres', () => {
     assert.equal((await call('POST', '/auth/login', { email: 'c@x.ph', password: 'nope' })).status, 401);
     assert.equal((await call('POST', '/auth/login', { email: 'c@x.ph', password: 'password1', acceptTerms: true, app: 'driver' })).status, 401);
     assert.equal((await call('GET', '/me', undefined, cust)).json.role, 'customer');
+    const renewed = (await call('GET', '/me', undefined, cust)).json.token;
+    assert.equal((await call('GET', '/me', undefined, renewed)).status, 200, 'renewed sign-in works');
   });
 
   it('gives a server-side fare estimate and ignores a tiny claimed distance', async () => {

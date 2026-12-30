@@ -87,6 +87,9 @@ class Auth {
       if (await Api.token() == null) return null;
       try {
         final me = await Api.call('GET', '/me') as Map<String, dynamic>;
+        // Keep the renewed sign-in, so people who use the app stay signed in.
+        final fresh = me['token'];
+        if (fresh is String) await Api.setToken(fresh);
         final s = _sessionFrom(me);
         await prefs.setStringList(_profile, [s.role.name, s.name, s.id]);
         return s;

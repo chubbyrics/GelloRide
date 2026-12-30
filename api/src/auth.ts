@@ -208,7 +208,9 @@ export class AuthService {
       if (!d?.plate || !d?.vehicle || !d?.color) needs.push('vehicle');
       car = { plate: d?.plate ?? '', vehicle: d?.vehicle ?? '', color: d?.color ?? '' };
     }
-    return { id: u.id, role: u.role, name: u.full_name, email: u.email, phone: u.phone, needs, photos, ...car };
+    // Riders and customers get a fresh 30-day sign-in each time they open the app.
+    const fresh = u.role === 'admin' ? {} : { token: signToken({ id: u.id, role: u.role }, this.config.jwtSecret) };
+    return { ...fresh, id: u.id, role: u.role, name: u.full_name, email: u.email, phone: u.phone, needs, photos, ...car };
   }
 
   async setPhone(user: AuthUser, b: any) {
