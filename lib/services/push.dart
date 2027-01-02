@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/config.dart';
 import 'api.dart';
+import 'auth.dart';
 import 'notify.dart';
 
 /// Alerts that arrive even when the app is closed (Firebase Cloud Messaging).
