@@ -12,10 +12,10 @@ const googleServerClientId = '';
 
 /// Firebase console > Project settings > Your apps > Android app. Needed for
 /// notifications when the app is closed. These four are not secret.
-const firebaseApiKey = '';
-const firebaseAppId = '';
-const firebaseSenderId = '';
-const firebaseProjectId = '';
+const firebaseApiKey = 'AIzaSyClVSfCsqNqx30LFlHZQQcZWv-MhEP8CQI';
+const firebaseAppId = '1:691942985298:android:1e5514c77b576687e0598b';
+const firebaseSenderId = '691942985298';
+const firebaseProjectId = 'augmented-works-462103-m2';
 
 /// Test builds show the 3 intro slides every time the app is opened.
 /// Set to false before launch so they only show the first time.
