@@ -10,6 +10,13 @@ var apiUrl = 'https://gelloride-api.onrender.com';
 /// Needed for "Continue with Google". Not secret.
 const googleServerClientId = '';
 
+/// Firebase console > Project settings > Your apps > Android app. Needed for
+/// notifications when the app is closed. These four are not secret.
+const firebaseApiKey = '';
+const firebaseAppId = '';
+const firebaseSenderId = '';
+const firebaseProjectId = '';
+
 /// Test builds show the 3 intro slides every time the app is opened.
 /// Set to false before launch so they only show the first time.
 var introEveryLaunch = true;

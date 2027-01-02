@@ -1,17 +1,19 @@
+import { randomInt } from 'node:crypto';
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Inject, Injectable, NotFoundException, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { adminFeePct, isPeriod, Period, PERIOD_LENGTH, periodStart, weekTotals } from './rates';
 import * as bcrypt from 'bcryptjs';
 import { phoneOf, plateOf, text } from './auth';
 import { Db } from './db';
-import { AuthUser, Roles, Super, UUID } from './security';
+import { AuthUser, Roles, Super, UUID, forgetUser } from './security';
 import { SafetyService } from './safety';
+import { PushService } from './push';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TZ = 'Asia/Manila';
 
 @Injectable()
 export class AdminService {
-  constructor(@Inject('DB') private readonly db: Db, private readonly safety: SafetyService) {}
+  constructor(@Inject('DB') private readonly db: Db, private readonly safety: SafetyService, private readonly push: PushService) {}
 
   /** How full the database is, so the admins know when to upgrade the plan. DB_LIMIT_MB is 500 on Supabase Free, 8192 on Pro. */
   async storage() {
@@ -48,7 +50,7 @@ export class AdminService {
     const ok = ['pending', 'approved', 'suspended'];
     if (status && !ok.includes(status)) throw new BadRequestException('Unknown status.');
     const r = await this.db.query(
-      `SELECT u.id, u.full_name, u.email, u.phone, d.status, d.online, d.vehicle, d.plate, d.color, d.created_at,
+      `SELECT u.id, u.full_name, u.email, u.phone, u.reset_requested_at, d.status, d.online, d.vehicle, d.plate, d.color, d.created_at,
          EXISTS (SELECT 1 FROM user_photos p WHERE p.user_id = u.id AND p.kind = 'orcr') AS has_orcr,
          EXISTS (SELECT 1 FROM user_photos p WHERE p.user_id = u.id AND p.kind = 'valid_id') AS has_valid_id,
          EXISTS (SELECT 1 FROM user_photos p WHERE p.user_id = u.id AND p.kind = 'selfie') AS has_selfie,
@@ -148,13 +150,13 @@ export class AdminService {
     const like = q ? `%${q.toLowerCase().slice(0, 60)}%` : null;
     return (
       await this.db.query(
-        `SELECT u.id, u.role, u.full_name, u.email, u.phone, u.blocked, u.created_at,
+        `SELECT u.id, u.role, u.full_name, u.email, u.phone, u.blocked, u.created_at, u.reset_requested_at,
            (SELECT count(*)::int FROM bookings b WHERE b.customer_id = u.id OR b.driver_id = u.id) AS bookings,
            (SELECT count(*)::int FROM bookings b WHERE b.customer_id = u.id AND b.status = 'cancelled') AS cancels,
            EXISTS (SELECT 1 FROM user_photos p WHERE p.user_id = u.id AND p.kind = 'selfie') AS has_selfie
          FROM users u WHERE u.role <> 'admin' AND ($1::text IS NULL OR u.role = $1)
            AND ($2::text IS NULL OR lower(u.full_name) LIKE $2 OR lower(u.email) LIKE $2 OR u.phone LIKE $2)
-         ORDER BY u.created_at DESC LIMIT 200`,
+         ORDER BY u.reset_requested_at DESC NULLS LAST, u.created_at DESC LIMIT 200`,
         [role ?? null, like],
       )
     ).rows;
@@ -205,6 +207,9 @@ export class AdminService {
       const pw = text(b.password, 200, 'Password')!;
       if (pw.length < 8) throw new BadRequestException('Password needs at least 8 characters.');
       set('password_hash', await bcrypt.hash(pw, 12));
+      set('password_changed_at', new Date());
+      set('must_change_password', false);
+      set('reset_requested_at', null);
     }
     try {
       if (sets.length) await this.db.query(`UPDATE users SET ${sets.join(', ')} WHERE id = $${vals.length + 1}`, [...vals, id]);
@@ -212,6 +217,8 @@ export class AdminService {
       if (e?.code === '23505' || /unique|duplicate/i.test(String(e?.message))) throw new ConflictException('That email already has an account.');
       throw e;
     }
+    forgetUser(id);
+    if (b.password || b.blocked === true) await this.db.query('DELETE FROM device_tokens WHERE user_id = $1', [id]);
     if (u.role === 'driver' && (b.plate !== undefined || b.vehicle !== undefined || b.color !== undefined)) {
       const cur = (await this.db.query('SELECT plate, vehicle, color FROM drivers WHERE user_id = $1', [id])).rows[0] ?? {};
       await this.db.query('UPDATE drivers SET plate = $1, vehicle = $2, color = $3 WHERE user_id = $4', [
@@ -223,6 +230,21 @@ export class AdminService {
     }
     if (b.blocked === true && u.role === 'driver') await this.db.query("UPDATE drivers SET online = false, status = 'suspended' WHERE user_id = $1", [id]);
     return { id };
+  }
+
+  /** Forgot password: a one-time password the person must change after signing in. Shown to the admin only once. */
+  async tempPassword(id: string) {
+    if (!UUID.test(id)) throw new NotFoundException();
+    const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
+    const password = Array.from({ length: 10 }, () => abc[randomInt(abc.length)]).join('');
+    const r = await this.db.query(
+      "UPDATE users SET password_hash = $1, must_change_password = true, password_changed_at = now(), reset_requested_at = NULL WHERE id = $2 AND role <> 'admin' AND deleted_at IS NULL RETURNING id",
+      [await bcrypt.hash(password, 12), id],
+    );
+    if (!r.rows.length) throw new NotFoundException('User not found.');
+    forgetUser(id);
+    await this.db.query('DELETE FROM device_tokens WHERE user_id = $1', [id]);
+    return { password };
   }
 
   async deleteUser(id: string) {
@@ -245,11 +267,13 @@ export class AdminService {
     if (!UUID.test(id)) throw new NotFoundException();
     const why = typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 200) : 'Cancelled by admin';
     const r = await this.db.query(
-      "UPDATE bookings SET cancelled_after_accept = (driver_id IS NOT NULL), cancelled_by = 'admin', cancel_reason = $2, status = 'cancelled', updated_at = now() WHERE id = $1 AND status IN ('pending','accepted','arrived','ongoing') RETURNING id",
+      "UPDATE bookings SET cancelled_after_accept = (driver_id IS NOT NULL), cancelled_by = 'admin', cancel_reason = $2, status = 'cancelled', updated_at = now() WHERE id = $1 AND status IN ('pending','accepted','arrived','ongoing') RETURNING id, customer_id, driver_id",
       [id, why],
     );
     if (!r.rows.length) throw new BadRequestException('This booking is already finished.');
     await this.db.query('DELETE FROM messages WHERE booking_id = $1', [id]);
+    const c = r.rows[0] as any;
+    for (const who of [c.customer_id, c.driver_id]) this.push.toUser(who, 'Booking cancelled', 'GelloRide cancelled this booking.');
     return { id, status: 'cancelled' };
   }
 
@@ -362,6 +386,7 @@ export class AdminController {
   @Get('users') users(@Query('role') role?: string, @Query('q') q?: string) { return this.s.users(role, q); }
   @Super() @Post('users') createUser(@Body() b: any) { return this.s.createUser(b ?? {}); }
   @Super() @Patch('users/:id') updateUser(@Param('id') id: string, @Body() b: any) { return this.s.updateUser(id, b ?? {}); }
+  @Super() @Post('users/:id/temp-password') tempPassword(@Param('id') id: string) { return this.s.tempPassword(id); }
   @Super() @Delete('users/:id') deleteUser(@Param('id') id: string) { return this.s.deleteUser(id); }
   @Post('bookings/:id/cancel') cancelBooking(@Param('id') id: string, @Body() b: any) { return this.s.cancelBooking(id, b?.reason); }
   @Get('earnings') earnings(@Query('back') back?: string, @Query('period') period?: string) { return this.s.earnings(Number(back) || 0, period); }

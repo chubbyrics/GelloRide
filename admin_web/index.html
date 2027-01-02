@@ -332,6 +332,15 @@ body.staff .superonly{display:none!important}
     try { await api('PATCH', '/admin/users/' + encodeURIComponent(u.id), { blocked }); } catch (err) { showMsg(err.message); }
     refresh();
   }
+  async function tempPassword(u) {
+    if (!confirm('Give ' + (u.full_name || 'this person') + ' a temporary password? Check first that it is really them (call the mobile number on the account). Their old password stops working.')) return;
+    try {
+      const r = await api('POST', '/admin/users/' + encodeURIComponent(u.id) + '/temp-password', {});
+      prompt('Temporary password (shown only once). Send it to them. They must change it after logging in.', r.password);
+    } catch (err) { showMsg(err.message); }
+    refresh();
+  }
+  const resetButton = (u) => el('button', { class: 'btn superonly' + (u.reset_requested_at ? '' : ' ghost'), onclick: () => tempPassword(u) }, u.reset_requested_at ? 'Asked: reset password' : 'Reset password');
   async function deleteUser(u) {
     if (!confirm('Delete ' + (u.full_name || 'this account') + ' for good? This cannot be undone.')) return;
     try { await api('DELETE', '/admin/users/' + encodeURIComponent(u.id)); } catch (err) { showMsg(err.message); }
@@ -445,6 +454,7 @@ body.staff .superonly{display:none!important}
       el('td', {}, u.email || ''), el('td', {}, u.phone || ''), el('td', {}, String(u.bookings)), el('td', {}, String(u.cancels)),
       el('td', {}, u.has_selfie ? el('button', { class: 'btn ghost', style: 'padding:4px 8px', onclick: () => viewPhoto(u.id, 'selfie') }, 'Selfie') : el('span', { class: 'pill bad' }, 'No selfie')),
       el('td', {}, el('div', { class: 'actions' },
+        resetButton(u),
         el('button', { class: 'btn ghost superonly', onclick: () => editUser(u, false) }, 'Edit'),
         el('button', { class: 'btn ghost superonly', onclick: () => setBlocked(u, !u.blocked) }, u.blocked ? 'Unblock' : 'Block'),
         el('button', { class: 'btn ghost danger superonly', onclick: () => deleteUser(u) }, 'Delete')))));
@@ -478,6 +488,7 @@ body.staff .superonly{display:none!important}
           : complete(d)
             ? el('button', { class: 'btn', onclick: (e) => act(d.id, 'approve', e.target) }, 'Approve')
             : el('span', { class: 'muted' }, 'Profile not finished'),
+        resetButton(d),
         el('button', { class: 'btn ghost superonly', onclick: () => editUser(d, true) }, 'Edit'),
         el('button', { class: 'btn ghost danger superonly', onclick: () => deleteUser(d) }, 'Delete')))));
     $('drivers').replaceChildren(el('div', { class: 'card' },

@@ -31,6 +31,7 @@ export class SafetyService {
     await q('DELETE FROM issue_reports WHERE user_id = $1');
     await q('DELETE FROM driver_dropouts WHERE driver_id = $1');
     await q('DELETE FROM drivers WHERE user_id = $1');
+    await q('DELETE FROM device_tokens WHERE user_id = $1');
     await q("UPDATE bookings SET note = NULL, rating_comment = NULL, customer_mobile = '' WHERE customer_id = $1");
     await this.db.query(
       `UPDATE users SET full_name = 'Deleted user', email = 'deleted-' || id::text || '@deleted.invalid', phone = NULL, password_hash = NULL,

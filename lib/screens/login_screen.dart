@@ -113,6 +113,54 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _forgot() async {
+    final email = TextEditingController(text: _user.text.trim());
+    final send = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Forgot password?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Send your request, then message the GelloRide team. They will '
+              'check it is you and give you a temporary password.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: email,
+              keyboardType: TextInputType.emailAddress,
+              autocorrect: false,
+              decoration: const InputDecoration(labelText: 'Your email'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Send request'),
+          ),
+        ],
+      ),
+    );
+    final address = email.text.trim();
+    if (send != true || address.isEmpty || !mounted) return;
+    try {
+      await Auth.forgot(address);
+      if (mounted) {
+        setState(
+          () => _message = 'Request sent. Please message the GelloRide team.',
+        );
+      }
+    } on AuthError catch (e) {
+      _fail(e.message);
+    }
+  }
+
   void _fail(String message) {
     if (!mounted) return;
     setState(() {
@@ -240,6 +288,14 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
             ),
+            if (!_registering && isOnline)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: _busy ? null : _forgot,
+                  child: const Text('Forgot password?'),
+                ),
+              ),
             if (_registering && isOnline)
               Padding(
                 padding: const EdgeInsets.only(top: 12),

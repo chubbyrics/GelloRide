@@ -14,6 +14,8 @@ import { sealExisting } from '../src/vault';
 
 const WH = 'whsec_test';
 const config: any = { jwtSecret: 'x'.repeat(40), paymongoWebhookSecret: WH, publicUrl: 'http://x', minAppVersion: '0.12.0' };
+const pushed: { token: string; title: string }[] = [];
+config.pushSend = async (token: string, title: string) => { pushed.push({ token, title }); };
 let app: any;
 let base = '';
 let lite: PGlite;
@@ -692,5 +694,47 @@ describe('GelloRide API on Postgres', () => {
       process.env.ADMIN_FEE_PCT = '18';
       assert.ok(before.length >= 0);
     }
+  });
+
+  it('forgot password: temporary password, forced change, old sign-ins stop', async () => {
+    const reg = (await call('POST', '/auth/register', { email: 'f@x.ph', name: 'Forget', password: 'password1', acceptTerms: true, phone: '09171112222' })).json;
+    assert.equal((await call('POST', '/auth/forgot', { email: 'f@x.ph' })).status, 201);
+    assert.equal((await call('POST', '/auth/forgot', { email: 'nobody@x.ph' })).status, 201);
+    const row = (await call('GET', '/admin/users?role=customer', undefined, admin)).json.find((u: any) => u.id === reg.user.id);
+    assert.ok(row.reset_requested_at);
+    assert.equal((await call('POST', `/admin/users/${reg.user.id}/temp-password`, {}, cust)).status, 403);
+    await new Promise((r) => setTimeout(r, 1100));
+    const temp = (await call('POST', `/admin/users/${reg.user.id}/temp-password`, {}, admin)).json.password;
+    assert.equal(temp.length, 10);
+    assert.equal((await call('GET', '/me', undefined, reg.token)).status, 401, 'old sign-in stops working');
+    assert.equal((await call('POST', '/auth/login', { email: 'f@x.ph', password: 'password1' })).status, 401);
+    const t1 = (await call('POST', '/auth/login', { email: 'f@x.ph', password: temp })).json.token;
+    assert.ok((await call('GET', '/me', undefined, t1)).json.needs.includes('password'));
+    assert.equal((await call('PUT', '/me/password', { password: 'short' }, t1)).status, 400);
+    const done = (await call('PUT', '/me/password', { password: 'newpassword1' }, t1)).json;
+    assert.ok(!done.needs.includes('password'));
+    assert.equal((await call('GET', '/me', undefined, done.token)).status, 200);
+    assert.equal((await call('PUT', '/me/password', { password: 'another1234' }, done.token)).status, 400);
+    assert.equal((await call('POST', '/auth/login', { email: 'f@x.ph', password: 'newpassword1' })).status, 201);
+  });
+
+  it('sends a push to the other person in a trip', async () => {
+    const pause = () => new Promise((r) => setTimeout(r, 200));
+    assert.equal((await call('POST', '/me/device', { token: 'phone-cust' }, cust)).status, 201);
+    assert.equal((await call('POST', '/me/device', { token: 'phone-drv' }, driver)).status, 201);
+    await call('POST', `/admin/drivers/${driverId}/approve`, {}, admin);
+    await call('PUT', '/driver/online', { online: true }, driver);
+    await lite.query("UPDATE bookings SET status = 'cancelled' WHERE status IN ('pending','accepted','arrived','ongoing')");
+    pushed.length = 0;
+    const b = (await call('POST', '/bookings', { service: 'sakay', pickup, drop, km: 2.5, paymentMethod: 'cash' }, cust, { 'x-app-version': '0.17.0' })).json;
+    await pause();
+    assert.deepEqual(pushed, [{ token: 'phone-drv', title: 'New booking!' }]);
+    pushed.length = 0;
+    await call('POST', `/bookings/${b.id}/accept`, {}, driver);
+    await call('POST', `/bookings/${b.id}/messages`, { body: 'hi' }, cust);
+    await pause();
+    assert.deepEqual(pushed.map((p) => `${p.token}:${p.title}`), ['phone-cust:Rider found!', 'phone-drv:New message']);
+    await call('DELETE', '/me/device', { token: 'phone-cust' }, cust);
+    assert.equal((await lite.query("SELECT 1 FROM device_tokens WHERE token = 'phone-cust'")).rows.length, 0);
   });
 });

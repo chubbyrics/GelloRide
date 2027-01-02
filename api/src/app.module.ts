@@ -12,6 +12,7 @@ import { PaymentsController, PaymentsService } from './payments';
 import { AuthGuard, Config, Public } from './security';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { AdminLogInterceptor, AdminSafetyController, SafetyController, SafetyService } from './safety';
+import { PushController, PushService } from './push';
 import { PagesController } from './pages';
 import { initVault } from './vault';
 
@@ -43,7 +44,7 @@ export class AppModule {
     initVault(config.dataKey, config.jwtSecret);
     return {
       module: AppModule,
-      controllers: [HealthController, AuthController, BookingsController, DriverController, PaymentsController, AdminController, PhotosController, ChatController, PlacesController, SafetyController, AdminSafetyController, PagesController],
+      controllers: [HealthController, AuthController, BookingsController, DriverController, PaymentsController, AdminController, PhotosController, ChatController, PlacesController, SafetyController, AdminSafetyController, PagesController, PushController],
       providers: [
         { provide: 'DB', useValue: db },
         { provide: 'CONFIG', useValue: config },
@@ -58,6 +59,7 @@ export class AppModule {
         PhotosService,
         ChatService,
         PlacesService,
+        PushService,
       ],
     };
   }

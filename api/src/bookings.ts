@@ -18,6 +18,7 @@ import { Db } from './db';
 import { PROMO_MAX, PROMO_PCT, PROMO_TRIPS, billableKm, fareFor, haversineKm, isService, promoActive, promoDiscount, serviceFeeFor } from './rates';
 import { sendPhoto } from './photos';
 import { AuthUser, Config, Public, Roles, UUID } from './security';
+import { PushService } from './push';
 
 const num = (v: unknown, name: string, min: number, max: number): number => {
   if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) {
@@ -49,7 +50,7 @@ const SELECT_JOIN = `SELECT b.*, u.full_name AS customer_name,
 
 @Injectable()
 export class BookingsService {
-  constructor(@Inject('DB') private readonly db: Db, @Inject('CONFIG') private readonly config: Config) {}
+  constructor(@Inject('DB') private readonly db: Db, @Inject('CONFIG') private readonly config: Config, private readonly push: PushService) {}
 
   /** Price shown before booking. */
   estimate(b: any) {
@@ -132,6 +133,7 @@ export class BookingsService {
       }
       throw e;
     }
+    this.push.toFreeDrivers('New booking!', 'A customer is waiting. Open GelloRide to see it.');
     return this.view(r.rows[0].id);
   }
 
@@ -195,7 +197,9 @@ export class BookingsService {
       [user.id, id],
     );
     if (!r.rows.length) throw new BadRequestException('This job was already taken or cancelled.');
-    return this.view(r.rows[0].id);
+    const job = await this.view(r.rows[0].id) as any;
+    this.push.toUser(job.customer_id, 'Rider found!', 'A rider accepted your booking.');
+    return job;
   }
 
   async progress(user: AuthUser, id: string, to: unknown) {
@@ -230,7 +234,9 @@ export class BookingsService {
     );
     if (!r.rows.length) throw new BadRequestException('That step is not allowed right now.');
     if (to === 'completed') await this.clearChat(id);
-    return this.view(r.rows[0].id);
+    const trip = await this.view(r.rows[0].id) as any;
+    if (to === 'arrived') this.push.toUser(trip.customer_id, 'Your rider has arrived', trip.service === 'pabili' ? 'Your rider is at the shop.' : 'Your rider is at the pickup.');
+    return trip;
   }
 
   async cancel(user: AuthUser, id: string, reasonIn?: unknown) {
@@ -246,7 +252,10 @@ export class BookingsService {
       if (!r.rows.length) throw new BadRequestException('You cannot cancel this trip now.');
       await this.db.query('INSERT INTO driver_dropouts (driver_id, booking_id, reason) VALUES ($1,$2,$3)', [user.id, id, reason]);
       await this.clearChat(id);
-      return this.view(r.rows[0].id);
+      const again = await this.view(r.rows[0].id) as any;
+      this.push.toUser(again.customer_id, 'Finding another rider', 'Your rider gave up the job.');
+      this.push.toFreeDrivers('New booking!', 'A customer is waiting. Open GelloRide to see it.');
+      return again;
     }
     const r = await this.db.query(
       "UPDATE bookings SET cancelled_after_accept = (driver_id IS NOT NULL), cancelled_by = 'customer', cancel_reason = $3, status = 'cancelled', updated_at = now() WHERE id = $1 AND customer_id = $2 AND status IN ('pending','accepted','arrived') RETURNING id",
@@ -254,7 +263,9 @@ export class BookingsService {
     );
     if (!r.rows.length) throw new BadRequestException('This booking can no longer be cancelled.');
     await this.clearChat(id);
-    return this.view(r.rows[0].id);
+    const gone = await this.view(r.rows[0].id) as any;
+    this.push.toUser(gone.driver_id, 'Booking cancelled', 'The customer cancelled the job.');
+    return gone;
   }
 
   /**

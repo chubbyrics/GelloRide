@@ -24,6 +24,18 @@ class Notify {
           AndroidFlutterLocalNotificationsPlugin
         >()
         ?.requestNotificationsPermission();
+    // Made up front, so push alerts use it with sound even before the first one.
+    await _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >()
+        ?.createNotificationChannel(
+          const AndroidNotificationChannel(
+            'alerts',
+            'Booking and chat alerts',
+            importance: Importance.max,
+          ),
+        );
     _ready = true;
   }
 

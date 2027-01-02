@@ -27,6 +27,10 @@ export interface Config {
   updateUrl?: string;
   /** Secret for encrypting photos and 2-step secrets (DATA_KEY). */
   dataKey?: string;
+  /** Firebase service account JSON for push notifications (FIREBASE_SERVICE_ACCOUNT). Secret. */
+  firebaseAccount?: string;
+  /** Tests only: replaces the real push sender. */
+  pushSend?: (token: string, title: string, body: string) => Promise<void>;
 }
 
 export type Role = 'customer' | 'driver' | 'admin';
@@ -49,7 +53,7 @@ export const signToken = (u: AuthUser, secret: string) =>
   jwt.sign({ role: u.role, ...(u.level ? { lvl: u.level } : {}) }, secret, { subject: u.id, expiresIn: u.role === 'admin' ? '12h' : '30d' });
 
 /** Remembers for a short time who is blocked or deleted, so each call does not hit the database. */
-const status = new Map<string, { ok: boolean; reveal: boolean; at: number }>();
+const status = new Map<string, { ok: boolean; reveal: boolean; changed: number; at: number }>();
 export const forgetUser = (id: string) => status.delete(id);
 
 @Injectable()
@@ -60,11 +64,11 @@ export class AuthGuard implements CanActivate {
     @Inject('DB') private readonly db: Db,
   ) {}
 
-  private async allowed(id: string): Promise<{ ok: boolean; reveal: boolean }> {
+  private async allowed(id: string): Promise<{ ok: boolean; reveal: boolean; changed: number }> {
     const hit = status.get(id);
     if (hit && Date.now() - hit.at < 15000) return hit;
-    const u = (await this.db.query('SELECT blocked, deleted_at, can_reveal FROM users WHERE id = $1', [id])).rows[0] as any;
-    const v = { ok: !!u && !u.blocked && !u.deleted_at, reveal: !!u?.can_reveal, at: Date.now() };
+    const u = (await this.db.query('SELECT blocked, deleted_at, can_reveal, password_changed_at FROM users WHERE id = $1', [id])).rows[0] as any;
+    const v = { ok: !!u && !u.blocked && !u.deleted_at, reveal: !!u?.can_reveal, changed: u?.password_changed_at ? Math.floor(new Date(u.password_changed_at).getTime() / 1000) : 0, at: Date.now() };
     status.set(id, v);
     return v;
   }
@@ -76,14 +80,17 @@ export class AuthGuard implements CanActivate {
     const header: string = req.headers.authorization || '';
     const token = header.startsWith('Bearer ') ? header.slice(7) : '';
     let user: AuthUser;
+    let issued = 0;
     try {
       const p = jwt.verify(token, this.config.jwtSecret) as jwt.JwtPayload;
+      issued = p.iat ?? 0;
       user = { id: String(p.sub), role: p.role as Role, level: p.role === 'admin' ? (p.lvl === 'staff' ? 'staff' : 'super') : undefined };
     } catch {
       throw new UnauthorizedException('Please sign in.');
     }
     const st = await this.allowed(user.id);
-    if (!st.ok) throw new UnauthorizedException('Please sign in.');
+    // A new password signs out every phone that was signed in before it.
+    if (!st.ok || issued < st.changed) throw new UnauthorizedException('Please sign in.');
     user.reveal = st.reveal;
     const roles = this.reflector.getAllAndOverride<Role[]>('roles', targets);
     if (roles && !roles.includes(user.role)) throw new ForbiddenException('Not allowed.');

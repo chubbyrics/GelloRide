@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/config.dart';
 import 'api.dart';
 import 'app_lock.dart';
+import 'push.dart';
 
 bool get isOnline => apiUrl.isNotEmpty;
 
@@ -279,11 +280,35 @@ class Auth {
     await _online('/auth/google', {'idToken': idToken, 'app': role.name});
   }
 
+  /// Asks the GelloRide admin for a temporary password.
+  static Future<void> forgot(String email) async {
+    try {
+      await Api.call('POST', '/auth/forgot', body: {'email': email.trim()});
+    } on ApiError catch (e) {
+      throw AuthError(e.message);
+    }
+  }
+
+  /// Replaces a temporary password with the person's own.
+  static Future<void> choosePassword(String password) async {
+    try {
+      final me = await Api.call(
+        'PUT',
+        '/me/password',
+        body: {'password': password},
+      ) as Map;
+      await Api.setToken(me['token'] as String);
+    } on ApiError catch (e) {
+      throw AuthError(e.message);
+    }
+  }
+
   static Future<void> logout() async {
     // The next person to sign in must use a password, not this fingerprint.
     await AppLock.turnOff();
     final prefs = await SharedPreferences.getInstance();
     if (isOnline) {
+      await Push.stop();
       await Api.setToken(null);
       await prefs.remove(_profile);
       try {

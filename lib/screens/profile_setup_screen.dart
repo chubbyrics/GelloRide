@@ -22,6 +22,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   final _plate = TextEditingController();
   final _vehicle = TextEditingController();
   final _color = TextEditingController();
+  final _newPassword = TextEditingController();
   bool _agreed = false;
   String? _busy;
   String? _error;
@@ -34,6 +35,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     _plate.dispose();
     _vehicle.dispose();
     _color.dispose();
+    _newPassword.dispose();
     super.dispose();
   }
 
@@ -171,6 +173,30 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
             style: const TextStyle(color: Brand.muted),
           ),
           const SizedBox(height: 18),
+          if (_needs.contains('password'))
+            _card(
+              key: 'password',
+              icon: Icons.password,
+              title: 'Choose a new password',
+              help: 'You signed in with a temporary one. Use at least 8 characters.',
+              children: [
+                TextField(
+                  controller: _newPassword,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'New password'),
+                ),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: busy
+                      ? null
+                      : () => _run(
+                          'password',
+                          () => Auth.choosePassword(_newPassword.text),
+                        ),
+                  child: const Text('Save password'),
+                ),
+              ],
+            ),
           if (_needs.contains('terms'))
             _card(
               key: 'terms',

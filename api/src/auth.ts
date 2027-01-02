@@ -17,7 +17,7 @@ import { OAuth2Client } from 'google-auth-library';
 import { Db } from './db';
 import { verify as verifyTotp } from './totp';
 import { openText } from './vault';
-import { AuthUser, Config, Limiter, Public, Role, Roles, signToken } from './security';
+import { AuthUser, Config, forgetUser, Limiter, Public, Role, Roles, signToken } from './security';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const EMAIL_RE = EMAIL;
@@ -194,11 +194,12 @@ export class AuthService {
 
   /** What the person still has to give us before they can use the app. */
   async me(user: AuthUser) {
-    const u = (await this.db.query('SELECT id, role, full_name, email, phone, terms_version, blocked FROM users WHERE id = $1', [user.id])).rows[0];
+    const u = (await this.db.query('SELECT id, role, full_name, email, phone, terms_version, blocked, must_change_password FROM users WHERE id = $1', [user.id])).rows[0];
     if (!u || u.blocked) throw new UnauthorizedException('Please sign in.');
     const photos = (await this.db.query('SELECT kind FROM user_photos WHERE user_id = $1', [u.id])).rows.map((r: any) => r.kind);
     const needs: string[] = [];
     let car: any = {};
+    if (u.must_change_password) needs.push('password');
     if (u.terms_version !== TERMS_VERSION) needs.push('terms');
     if (!u.phone) needs.push('phone');
     if (!photos.includes('selfie')) needs.push('selfie');
@@ -211,6 +212,29 @@ export class AuthService {
     // Riders and customers get a fresh 30-day sign-in each time they open the app.
     const fresh = u.role === 'admin' ? {} : { token: signToken({ id: u.id, role: u.role }, this.config.jwtSecret) };
     return { ...fresh, id: u.id, role: u.role, name: u.full_name, email: u.email, phone: u.phone, needs, photos, ...car };
+  }
+
+  /** "Forgot password?": puts a note on the account for the admin. Same reply whether or not the email exists. */
+  async forgot(b: any, ip: string) {
+    const email = String(text(b.email, 200, 'Email')).toLowerCase();
+    const key = `forgot|${ip}`;
+    if (this.limiter.blocked(key)) throw new HttpException('Too many attempts. Try again later.', 429);
+    this.limiter.fail(key);
+    await this.db.query("UPDATE users SET reset_requested_at = now() WHERE lower(email) = $1 AND role <> 'admin' AND deleted_at IS NULL", [email]);
+    return { ok: true };
+  }
+
+  /** Only after signing in with a temporary password. */
+  async choosePassword(user: AuthUser, b: any) {
+    const pw = text(b.password, 200, 'Password')!;
+    if (pw.length < 8) throw new BadRequestException('Password needs at least 8 characters.');
+    const r = await this.db.query(
+      'UPDATE users SET password_hash = $1, must_change_password = false, password_changed_at = now() WHERE id = $2 AND must_change_password RETURNING id',
+      [await bcrypt.hash(pw, 12), user.id],
+    );
+    if (!r.rows.length) throw new BadRequestException('There is no password change waiting.');
+    forgetUser(user.id);
+    return this.me(user);
   }
 
   async setPhone(user: AuthUser, b: any) {
@@ -246,6 +270,8 @@ export class AuthController {
   @Public() @Post('auth/login') login(@Body() b: any, @Req() req: any) { return this.auth.login(b ?? {}, req.ip ?? ''); }
   @Public() @Post('auth/admin-setup') adminSetup(@Req() r: any, @Body() b: any) { return this.auth.adminSetup(b ?? {}, r.ip); }
   @Public() @Post('auth/google') google(@Body() b: any) { return this.auth.google(b ?? {}); }
+  @Public() @Post('auth/forgot') forgot(@Req() r: any, @Body() b: any) { return this.auth.forgot(b ?? {}, r.ip ?? ''); }
+  @Roles('customer', 'driver') @Put('me/password') password(@Req() r: any, @Body() b: any) { return this.auth.choosePassword(r.user, b ?? {}); }
   @Get('me') me(@Req() req: any) { return this.auth.me(req.user); }
   @Put('me/phone') phone(@Req() req: any, @Body() b: any) { return this.auth.setPhone(req.user, b ?? {}); }
   @Roles('driver') @Put('me/vehicle') vehicle(@Req() req: any, @Body() b: any) { return this.auth.setVehicle(req.user, b ?? {}); }

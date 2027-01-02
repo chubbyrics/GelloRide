@@ -15,7 +15,7 @@ const TERMS = `
 <h2>7. Changes</h2><p>We may update these terms. If we do, the app will ask you to accept them again.</p>`;
 
 const PRIVACY = `
-<h2>What we collect</h2><p>Name, email, mobile number, a selfie, your location while you use the app, and your bookings. Drivers also give photos of their driver's license, OR/CR and a valid ID, and their motorcycle details.</p>
+<h2>What we collect</h2><p>Name, email, mobile number, a selfie, your location while you use the app, your bookings, and a notification ID for your phone (so Google Firebase can deliver booking and chat alerts). Drivers also give photos of their driver's license, OR/CR and a valid ID, and their motorcycle details.</p>
 <h2>Why</h2><p>To run the service: match passengers and drivers, show the driver on your map, calculate the fare, keep trips safe (including the emergency button and trip sharing), and let the GelloRide admin verify drivers.</p>
 <h2>Who sees it</h2><p>The passenger and driver on a trip see each other's name, selfie and rating during that trip. Driver documents are seen only by the GelloRide admin. If you share a trip link, the person with the link sees the driver's first name, motorcycle, plate and live position until the trip ends. We do not sell your data.</p>
 <h2>How long we keep it</h2><p>Trip chat is deleted when the trip ends. Driver position history for a trip is kept only for that trip record. Trip and fare records are kept for our accounting.</p>
